@@ -2,7 +2,7 @@
 const NS = 'http://www.w3.org/2000/svg', esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const CHANGE = 4, THROUGH = [['TK', 'YG'], ['G', 'I'], ['O', 'U']]; // 轉一次車加 4 分；這三組路線的車會直接開過去，不用換
 const far = (a, b) => Math.hypot((a[0] - b[0]) * 0.83, a[1] - b[1]) * 111;
-let data, el, ctx, city = null, from = null, to = null, reach = null, box = { x: 0, y: 0, k: 1 };
+let data, el, ctx, city = null, from = null, to = null, firm = null, reach = null, box = { x: 0, y: 0, k: 1 };
 const $ = q => el.querySelector(q), picked = {}, seen = {};
 
 function solve(d, start) { // 狀態是「在哪一站、坐哪條線」，轉車才算得出來
@@ -22,7 +22,7 @@ const near = (d, ll) => d.st.map((s, i) => [far(s.g, ll), i]).sort((a, b) => a[0
 
 function draw() {
   const d = data[city], walk = d.w.map(([a, b]) => { let m = 1e9, r; for (const p of d.st[a].p) for (const q of d.st[b].p) { const l = Math.hypot(p[0] - q[0], p[1] - q[1]); if (l < m) { m = l; r = [p, q]; } } return `<path class="w" d="M${r[0][0]} ${r[0][1]}L${r[1][0]} ${r[1][1]}"/>`; }).join('');
-  $('svg').innerHTML = `<g>${walk}${d.lines.map((l, i) => `<path class="l" data-l="${i}" d="${l.d}" stroke="${l.color}"/>`).join('')}<g class="hi"></g>${d.st.map((s, i) => `<g class="s" data-s="${i}">${s.p.length > 1 ? `<path class="j" d="M${s.p.map(p => p[0] + ' ' + p[1]).join('L')}"/>` : ''}${s.p.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="10.500" stroke="${p[2].length + s.p.length > 2 ? '#33261f' : d.lines[p[2][0]].color}"/><text class="m" x="${p[0]}" y="${p[1] + 3.6}"></text>`).join('')}<text class="n" x="${s.t[0]}" y="${s.t[1] + 4}" text-anchor="${s.t[2]}">${esc(s.n)}</text></g>`).join('')}</g>`;
+  $('svg').innerHTML = `<g>${walk}${d.lines.map((l, i) => `<path class="l" data-l="${i}" d="${l.d}" stroke="${l.color}"/>${l.co.startsWith('JR') ? `<path class="l jr" data-l="${i}" d="${l.d}"/>` : ''}`).join('')}<g class="hi"></g>${d.st.map((s, i) => `<g class="s" data-s="${i}">${s.p.length > 1 ? `<path class="j" d="M${s.p.map(p => p[0] + ' ' + p[1]).join('L')}"/>` : ''}${s.p.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="13" stroke="${p[2].length + s.p.length > 2 ? '#33261f' : d.lines[p[2][0]].color}"/><text class="m" x="${p[0]}" y="${p[1] + 4.5}"></text>`).join('')}<text class="n" x="${s.t[0]}" y="${s.t[1] + 4}" text-anchor="${s.t[2]}">${esc(s.n)}</text></g>`).join('')}</g>`;
 }
 function place() { $('svg > g')?.setAttribute('transform', `translate(${box.x.toFixed(1)} ${box.y.toFixed(1)}) scale(${box.k.toFixed(4)})`); seen[city] = { ...box }; }
 const size = () => { const r = $('svg').getBoundingClientRect(); return [r.width, r.height]; }, fit = () => { const [w, h] = size(), b = data[city].box; return Math.min(w / b[2], h / b[3]); };
@@ -34,22 +34,31 @@ function paint() {
   const d = data[city], s = d.st[from]; reach = solve(d, from); picked[city] = from;
   el.querySelectorAll('.s').forEach((g, i) => { g.classList.toggle('from', i === from); g.querySelectorAll('.m').forEach(t => { t.textContent = i === from ? '' : reach.min[i]; }); });
   const lines = [...new Set(d.e.filter(e => e[0] === from || e[1] === from).map(e => e[3]))].filter(l => d.lines[l].d);
-  $('.who').innerHTML = `<b>${esc(s.n)}</b><span>${lines.map(l => `<i style="background:${d.lines[l].color}">${esc(d.lines[l].name)}</i>`).join('')}</span>`;
+  const by = Map.groupBy ? Map.groupBy(lines, l => d.lines[l].co) : lines.reduce((m, l) => m.set(d.lines[l].co, [...(m.get(d.lines[l].co) || []), l]), new Map());
+  $('.who').innerHTML = `<b>${esc(s.n)}</b>${[...by].map(([co, l]) => `<span><u>${esc(co)}</u>${l.map(i => `<i style="background:${d.lines[i].color}">${esc(d.lines[i].name.replace(/^(JR |琴電|市內電車 |神戶電鐵|地鐵)/, ''))}</i>`).join('')}</span>`).join('')}`;
   const spots = []; for (const x of ctx.stops(city)) { const i = d.st.map((s, i) => [far(s.g, x.ll), i]).filter(q => q[0] < 1.6).sort((a, b) => a[0] * 13 + reach.min[a[1]] - b[0] * 13 - reach.min[b[1]])[0]?.[1]; if (i !== undefined && i !== from && !spots.includes(i)) spots.push(i); }
   $('.spots').innerHTML = spots.map(i => `<button type="button" data-to="${i}">${esc(d.st[i].n)}<em>${reach.min[i]} 分</em></button>`).join(''); $('.spots').hidden = !spots.length;
   if (to === from) to = null; route();
 }
 function route() {
   const d = data[city]; el.querySelectorAll('[data-to]').forEach(b => b.toggleAttribute('aria-current', +b.dataset.to === to)); $('svg').classList.toggle('routed', to !== null); $('.hi').innerHTML = '';
-  if (to === null) { el.querySelectorAll('.on').forEach(g => g.classList.remove('on')); $('.trip').textContent = '圖上數字是從這站搭過去的分鐘數，點別站可以換起點。上面是行程裡離景點最方便的站。'; return; }
+  el.querySelectorAll('[data-firm]').forEach(b => b.toggleAttribute('aria-current', to === null && b.dataset.firm === firm));
+  if (to === null) { el.querySelectorAll('.on').forEach(g => g.classList.remove('on')); if (firm) { const mine = new Set(d.lines.flatMap((l, i) => l.co === firm ? [i] : [])), st = new Set(d.e.flatMap(e => mine.has(e[3]) ? [e[0], e[1]] : [])); $('svg').classList.add('routed'); el.querySelectorAll('.l').forEach(p => p.classList.toggle('on', mine.has(+p.dataset.l))); el.querySelectorAll('.s').forEach((g, i) => g.classList.toggle('on', st.has(i))); } $('.trip').textContent = '圖上數字是從這站搭過去的分鐘數，點別站可以換起點。上面是行程裡離景點最方便的站。'; return; }
   const l = legs(d, to), on = new Set(l.flatMap(x => x.st)); el.querySelectorAll('.s').forEach((g, i) => g.classList.toggle('on', on.has(i))); el.querySelectorAll('.l').forEach(p => p.classList.toggle('on', l.some(x => x.how === +p.dataset.l)));
   { const p = [...on].flatMap(i => d.st[i].p), x = p.map(q => q[0]), y = p.map(q => q[1]), [w, h] = size(), a = Math.min(...x) - 30, b = Math.min(...y) - 30, W = Math.max(...x) + 90 - a, H = Math.max(...y) + 30 - b, k = Math.max(fit(), Math.min(1.3, w / W, h / H)); box = { k, x: (w - W * k) / 2 - a * k, y: (h - H * k) / 2 - b * k }; place(); } // 整段路線都看得到
-  $('.trip').innerHTML = l.map(x => x.how === -2 ? `走到${esc(d.st[x.b].n)}` : `<i style="background:${d.lines[x.how].color}"></i>${esc(d.lines[x.how].name)}到${esc(d.st[x.b].n)}`).join('，') + `，共約 ${reach.min[to]} 分。`;
+  $('.trip').innerHTML = l.map(x => x.how === -2 ? `走到${esc(d.st[x.b].n)}` : `<i style="background:${d.lines[x.how].color}"></i>${esc(d.lines[x.how].name)}到${esc(d.st[x.b].n)}`).join('，') + `，共約 ${reach.min[to]} 分。` + (() => { const c = [...new Set(l.filter(x => x.how >= 0).map(x => d.lines[x.how].co))]; return c.length > 1 ? `<br>會搭到${esc(c.join('、'))}，換公司要出站，車資重新算。` : ''; })();
 }
 function open(id) {
-  city = id; to = null; const d = data[id]; el.querySelectorAll('[data-c]').forEach(b => b.toggleAttribute('aria-current', b.dataset.c === id));
+  city = id; to = firm = null; const d = data[id], firms = [...new Set(d.lines.map(l => l.co))]; $('.firms').innerHTML = firms.length > 1 ? firms.map(c => `<button type="button" data-firm="${esc(c)}" class="${c.startsWith('JR') ? 'jr' : ''}">${esc(c)}</button>`).join('') : `<span>${esc(firms[0])}</span>`; el.querySelectorAll('[data-c]').forEach(b => b.toggleAttribute('aria-current', b.dataset.c === id));
   from = picked[id] ?? ctx.beds().map(ll => near(d, ll)).sort((a, b) => a[0] - b[0])[0][1];
-  draw(); if (seen[id]) { box = { ...seen[id] }; place(); } else center(Math.max(fit(), 0.92)); paint();
+  draw(); if (seen[id]) { box = { ...seen[id] }; place(); } else center(Math.max(fit(), 1)); paint();
+}
+const load = async () => data ||= await (await fetch('rail.json')).json(), foot = km => km * 1.3 / 4.5 * 60; // 走路抓時速 4.5 公里、繞路三成
+export async function eta(id, a, b) {
+  const d = (await load())[id], walk = Math.max(1, Math.round(foot(far(a, b)))), by = ll => d.st.map((s, i) => [far(s.g, ll), i]).filter(q => q[0] < 1.8).sort((x, y) => x[0] - y[0]).slice(0, 4); let best = null;
+  for (const [ka, i] of by(a)) { const r = solve(d, i); for (const [kb, j] of by(b)) { if (i === j || Number.isNaN(r.min[j])) continue; const t = foot(ka) + foot(kb) + r.min[j] + 4; if (!best || t < best.t) best = { t, i, j }; } } // 4 分是進站和等車
+  if (!best || walk <= best.t + 3) return walk < 90 ? { how: '走路', min: walk } : null;
+  return { how: `從${d.st[best.i].n}搭到${d.st[best.j].n}，含走路`, min: Math.round(best.t) };
 }
 export function note() {
   const d = data[city], est = d.lines.filter(l => l.est).map(l => l.name);
@@ -70,10 +79,10 @@ function gestures(svg) {
 export async function show(page, c) { // 換頁或同步重畫都不重建，圖停在原來的位置
   ctx = c; if (el && el.parentElement === page) { if (data) paint(); return; }
   if (!el) {
-    el = document.createElement('div'); el.className = 'rail'; el.innerHTML = `<div class="cities" role="group" aria-label="城市"></div><svg xmlns="${NS}" role="img" aria-label="鐵道路線圖"></svg><div class="info"><p class="who"></p><div class="spots"></div><p class="trip"></p><button type="button" class="why" data-act="railnote">時間怎麼算的</button></div>`;
-    gestures($('svg')); el.addEventListener('click', e => { const b = e.target.closest('button'); if (b?.dataset.c) open(b.dataset.c); else if (b?.dataset.to) { to = +b.dataset.to === to ? null : +b.dataset.to; route(); } }); new ResizeObserver(() => { if (data && city && el.isConnected) { clamp(); place(); } }).observe($('svg'));
+    el = document.createElement('div'); el.className = 'rail'; el.innerHTML = `<div class="cities" role="group" aria-label="城市"></div><div class="firms" role="group" aria-label="鐵路公司"></div><svg xmlns="${NS}" role="img" aria-label="鐵道路線圖"></svg><div class="info"><p class="who"></p><div class="spots"></div><p class="trip"></p><button type="button" class="why" data-act="railnote">時間怎麼算的</button></div>`;
+    gestures($('svg')); el.addEventListener('click', e => { const b = e.target.closest('button'); if (b?.dataset.c) open(b.dataset.c); else if (b?.dataset.firm) { firm = firm === b.dataset.firm ? null : b.dataset.firm; to = null; route(); } else if (b?.dataset.to) { firm = null; to = +b.dataset.to === to ? null : +b.dataset.to; route(); } }); new ResizeObserver(() => { if (data && city && el.isConnected) { clamp(); place(); } }).observe($('svg'));
   }
-  page.replaceChildren(el); if (!data) try { data = await (await fetch('rail.json')).json(); } catch { $('.trip').textContent = '路線圖還沒下載好，連上網路再開一次。'; return; }
+  page.replaceChildren(el); if (!data) try { await load(); } catch { $('.trip').textContent = '路線圖還沒下載好，連上網路再開一次。'; return; }
   if (!$('.cities').children.length) $('.cities').innerHTML = Object.entries(data).map(([id, d]) => `<button type="button" data-c="${id}">${d.name}</button>`).join('');
   if (el.isConnected) open(city || c.city);
 }

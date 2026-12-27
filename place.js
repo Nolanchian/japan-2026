@@ -26,16 +26,37 @@ export function parse(text) {
   return out;
 }
 
-const seen = new Map(), away = (a, b) => Math.hypot((a[0] - b[0]) * 0.83, a[1] - b[1]);
+const seen = new Map(), away = (a, b) => Math.hypot((a[0] - b[0]) * 0.83, a[1] - b[1]) * 111;
 const get = async u => { const c = new AbortController(), t = setTimeout(() => c.abort(), 8000); try { const r = await fetch(u, { signal: c.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); } };
-const photon = async (q, near) => (await get(`https://photon.komoot.io/api/?limit=8&zoom=16&location_bias_scale=0.1&bbox=${BOX}&lon=${near[0]}&lat=${near[1]}&q=${encodeURIComponent(q)}`)).features.filter(f => f.properties.name).map(f => ({ name: f.properties.name, sub: [f.properties.state, f.properties.city, f.properties.district, f.properties.street].filter(Boolean).join(' '), ll: f.geometry.coordinates })).sort((a, b) => away(a.ll, near) - away(b.ll, near)).slice(0, 6);
+// 中文、英文的店名先換成日本招牌上的寫法，地圖資料才對得到
+const SIGNS = [['ローソン', '羅森|罗森|lawson'], ['ファミリーマート', '全家|family ?mart'], ['セブン-イレブン', '7[- ]?11|7[- ]?eleven|小七|統一超商|セブンイレブン'], ['ミニストップ', 'mini ?stop'], ['スターバックス', '星巴克|starbucks|スタバ'], ['マクドナルド', "麥當勞|麦当劳|mc ?donald'?s|マック(?!ス)"], ['ケンタッキーフライドチキン', '肯德基|kfc'], ['モスバーガー', '摩斯漢堡|摩斯汉堡|摩斯|mos ?burger'], ['マツモトキヨシ', '松本清'], ['ドン・キホーテ', '唐吉[訶诃柯]德|激安殿堂|驚安殿堂|donki|ドンキホーテ|ドンキ(?!ー)'], ['ダイソー', '大創|大创|daiso'], ['ユニクロ', '優衣庫|优衣库|uniqlo'], ['くら寿司', '藏壽司|藏寿司'], ['スシロー', '壽司郎|寿司郎|sushiro'], ['はま寿司', '濱壽司|滨寿司'], ['サイゼリヤ', '薩莉亞|萨莉亚|saizeriya'], ['コメダ珈琲店', '客美多咖啡|客美多|komeda'], ['丸亀製麺', '丸龜製麵|丸龟制面'], ['ヨドバシカメラ', '友都八喜|yodobashi'], ['ビックカメラ', 'bic ?camera'], ['イオン', '永旺|aeon'], ['ポケモンセンター', '寶可夢中心|宝可梦中心|pokemon center'], ['ユニバーサル・スタジオ・ジャパン', '日本環球影城|環球影城|环球影城|usj'], ['かに道楽', '蟹道樂|蟹道乐'], ['一風堂', '一風堂'], ['一蘭', '一蘭拉麵|一兰拉面|一兰|ichiran'], ['無印良品', '无印良品|muji'], ['すき家', 'すき家'], ['吉野家', '吉野家'], ['松屋', '松屋'], ['鳥貴族', '鳥貴族|鸟贵族'], ['551蓬莱', '551(?:蓬萊|蓬莱)?'], ['ガスト', 'gusto'], ['サンドラッグ', 'sundrug'], ['ローソンストア100', 'ローソンストア100']];
+const WORDS = [['便利商店|便利店|超商', ''], ['第([一二三123])航[廈厦]', '第$1ターミナル'], ['機場|机场', '空港'], ['火車站|火车站|車站|车站|(?<=.)站(?=$|\\s)', '駅'], ['大飯店|飯店|饭店|酒店', 'ホテル'], ['超級市場|超市', 'スーパー'], ['藥妝店?|药妆店?', 'ドラッグストア'], ['百貨公司|百货公司', '百貨店'], ['纜車|缆车', 'ロープウェイ'], ['港塔', 'ポートタワー'], ['咖啡', 'コーヒー'], ['拉麵|拉面', 'ラーメン'], ['燒肉|烧肉', '焼肉'], ['遊客中心|游客中心', '観光案内所']];
+let kanji; const table = async () => kanji ??= fetch('kanji.json').then(r => r.json()).then(([a, b]) => { const x = [...a], y = [...b]; return new Map(x.map((c, i) => [c, y[i]])); }).catch(() => { kanji = undefined; return new Map(); });
+export async function toJa(q) {
+  const t = await table(); q = q.normalize('NFKC'); let sign = '';
+  for (const [ja, re] of SIGNS) { const r = new RegExp(re, 'i'); if (r.test(q) || q.includes(ja)) { sign = ja; q = r.test(q) ? q.replace(r, ' ') : q.replace(ja, ' '); break; } }
+  for (const [re, ja] of WORDS) q = q.replace(new RegExp(re, 'g'), ja);
+  q = [...q].map(c => t.get(c) || c).join('').replace(/\s+/g, ' ').trim(); return { sign, rest: q, all: [sign, q].filter(Boolean).join(' ') };
+}
+const photon = async (q, near, scale = 0.1) => (await get(`https://photon.komoot.io/api/?limit=10&lang=default&zoom=16&location_bias_scale=${scale}&bbox=${BOX}&lon=${near[0]}&lat=${near[1]}&q=${encodeURIComponent(q)}`)).features.filter(f => f.properties.name).map(f => ({ name: f.properties.name, sub: [f.properties.state, f.properties.city, f.properties.district, f.properties.street].filter(Boolean).join(' '), ll: f.geometry.coordinates }));
+const wiki = async q => Object.values((await get(`https://zh.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=4&prop=coordinates|langlinks&lllang=ja&gsrsearch=${encodeURIComponent(q)}`)).query?.pages || {}).sort((a, b) => a.index - b.index).filter(p => p.coordinates).map(p => ({ name: p.langlinks?.[0]?.['*'] || p.title, sub: p.title, ll: [p.coordinates[0].lon, p.coordinates[0].lat] })).filter(h => h.ll[0] > BOX[0] - 2 && h.ll[0] < BOX[2] + 6 && h.ll[1] > BOX[1] - 2 && h.ll[1] < BOX[3] + 2);
 const osm = async q => (await get(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=ja&countrycodes=jp&viewbox=${BOX}&q=${encodeURIComponent(q)}`)).map(x => ({ name: x.name || q, sub: x.display_name.split(', ').slice(1, -2).reverse().join(' '), ll: [+x.lon, +x.lat] }));
 const gsi = async q => (await get(`https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(q)}`)).slice(0, 6).map(x => ({ name: x.properties.title, sub: '地址', ll: x.geometry.coordinates }));
-export async function search(q, near, quick) { // quick：邊打邊找，只問允許這樣用的 Photon
-  q = q.trim(); const key = q + near.map(v => v.toFixed(2)); if (seen.has(key)) return seen.get(key);
-  let hits = [], failed = 0; const cut = q.replace(/\s+\S+$/, '');
-  for (const go of [() => photon(q, near), ...(quick ? [] : [() => osm(q), () => gsi(q)]), ...(cut !== q ? [() => photon(cut, near)] : [])]) { try { hits = await go(); } catch { failed++; } if (hits.length) break; }
+const has = (h, w) => (h.name + h.sub).replace(/\s/g, '').includes(w), tidyName = s => s.replace(/(支店|本店|店)$/, '');
+export async function search(q, near, quick) { // quick：邊打邊找，只問允許這樣用的 Photon 和維基
+  q = q.trim(); const key = quick + q + near.map(v => v.toFixed(2)); if (seen.has(key)) return seen.get(key);
+  let failed = 0; const tryIt = async f => { try { return await f(); } catch { failed++; return []; } }, { sign, rest, all } = await toJa(q);
+  // 「店名＋地點」要拆開：先找到地點在哪，再找它旁邊的那家店。整句丟出去找不到時，不能只拿店名亂配
+  let shop = sign, spot = tidyName(rest); if (!sign && /\s/.test(rest)) { const w = rest.split(' '); shop = w[0]; spot = tidyName(w.slice(1).join(' ')); } if (sign && !rest) spot = '';
+  let hits = (await tryIt(() => photon(all, near))).filter(h => !spot || !shop || (has(h, shop) && has(h, spot)) || h.name.replace(/\s/g, '') === all.replace(/\s/g, ''));
+  if (shop && spot && hits.length < 3) {
+    let at = (await tryIt(() => photon(spot, near)))[0]; if (!at || !(at.name + at.sub).includes(spot.slice(0, 2))) at = (await tryIt(() => wiki(spot)))[0] || at; if (!at && !quick) at = (await tryIt(() => osm(spot)))[0] || (await tryIt(() => gsi(spot)))[0];
+    if (at) { const by = (await tryIt(() => photon(shop, at.ll, 0))).map(h => ({ ...h, km: away(h.ll, at.ll), by: at.name })).filter(h => h.km < 4 && (!sign || has(h, sign.slice(0, 4)))).sort((a, b) => a.km - b.km); hits = [...hits, ...by]; if (!by.length) hits.push({ ...at, only: true }); }
+  }
+  if (!hits.length && !shop) hits = await tryIt(() => wiki(q)); if (!hits.length && all !== q) hits = await tryIt(() => photon(q, near));
+  if (!hits.length && !quick) for (const go of [() => osm(all), () => wiki(q), () => gsi(rest || q)]) { hits = await tryIt(go); if (hits.length) break; }
   if (!hits.length && failed > 1) throw new Error('現在連不上搜尋服務');
-  const names = new Set(); hits = hits.filter(h => { const k = h.name + h.ll.map(v => v.toFixed(3)); return !names.has(k) && names.add(k); });
-  if (hits.length || !quick) seen.set(key, hits); return hits;
+  const names = new Set(); hits = hits.filter(h => { const k = h.name + h.ll.map(v => v.toFixed(4)); return !names.has(k) && names.add(k); }); if (!spot || !shop) hits.sort((a, b) => (h => (h.name.includes(all) ? 0 : 1))(a) - (h => (h.name.includes(all) ? 0 : 1))(b) || away(a.ll, near) - away(b.ll, near));
+  hits = hits.slice(0, 8); if (hits.length || !quick) seen.set(key, hits); return hits;
 }
+export async function drive(a, b) { const j = await get(`https://router.project-osrm.org/route/v1/driving/${a};${b}?overview=false`); return j.code === 'Ok' ? { how: '開車', min: Math.max(1, Math.round(j.routes[0].duration / 60)) } : null; }
