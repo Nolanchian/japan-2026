@@ -288,7 +288,7 @@ const PAGES = {
   },
 };
 function renderPage(force) { const p = $('#page'), t = p.scrollTop; if (!force && p.contains(document.activeElement) && document.activeElement.matches('input, select, textarea')) return; const was = p.dataset.tab === tab ? openOnes(p) : []; p.dataset.tab = tab; if (tab === 'rail') return Rail.show(p, railCtx()); p.innerHTML = `<div class="wrap">${PAGES[tab]()}</div>`; reopen(p, was); p.scrollTop = t; fillBlobs(p); animate(p); }
-const railCtx = () => ({ city: (trip.days.find(d => d.date === todayStr())?.city) || view.city || pickCity.id, stops: id => cityOf(id).days.flatMap(n => stopsOf(n)), beds: () => trip.stays.map(s => s.ll) });
+const railCtx = () => ({ city: (trip.days.find(d => d.date === todayStr())?.city) || view.city || pickCity.id, stops: id => cityOf(id).days.flatMap(n => stopsOf(n)), beds: id => trip.stays.filter(s => s.city === id).map(s => ({ name: s.name, date: s.date, ll: s.ll, st: s.st || [] })) });
 function setTab(t) {
   const same = tab === t; tab = t; $('#toast').classList.remove('on'); document.body.dataset.tab = t; hush(); $$('#tabs button').forEach(b => b.toggleAttribute('aria-current', b.dataset.tab === t));
   $('#page').hidden = t === 'map'; $('#sheet').hidden = t !== 'map'; hud();
