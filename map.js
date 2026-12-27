@@ -58,7 +58,7 @@ export async function initMap(h) {
       layers: [
         { id: 'sea', type: 'background', paint: { 'background-color': '#8fb4cc' } },
 { id: 'photo', type: 'raster', source: 'photo', paint: { 'raster-saturation': ['interpolate', ['linear'], ['zoom'], 5, -0.05, 11, -0.18], 'raster-contrast': 0.12, 'raster-brightness-min': ['interpolate', ['linear'], ['zoom'], 6, 0.07, 9, 0] } },
-        { id: 'tw', type: 'raster', source: 'tw', minzoom: 9, paint: { 'raster-saturation': -0.05, 'raster-brightness-min': 0.06 } },
+        { id: 'tw', type: 'raster', source: 'tw', minzoom: 9, paint: { 'raster-fade-duration': 0, 'raster-saturation': -0.05, 'raster-brightness-min': 0.06 } },
         { id: 'blue', type: 'raster', source: 'blue', maxzoom: 9.2, paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 7.4, 1, 9, 0], 'raster-saturation': 0.3, 'raster-contrast': 0.05, 'raster-brightness-min': 0.22 } },
         { id: 'relief', type: 'hillshade', source: 'shade', paint: { 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 4, 0.15, 5.6, 1, 8, 0.75, 12, 0.35, 15, 0.1], 'hillshade-shadow-color': '#1d4a55', 'hillshade-highlight-color': '#fff6e2', 'hillshade-accent-color': '#4a6b4a', 'hillshade-illumination-direction': 315 } },
         { id: 'tint', type: 'background', paint: { 'background-color': '#63c4c0', 'background-opacity': ['interpolate', ['linear'], ['zoom'], 3.6, 0, 5.2, 0.5, 9, 0.12, 13, 0.02] } }, // 照片裡的海水綠
