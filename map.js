@@ -53,11 +53,11 @@ export async function initMap(h) {
       },
       sky: { 'sky-color': '#8fb9dd', 'horizon-color': '#e6f0f8', 'fog-color': '#e6f0f8', 'fog-ground-blend': 0.75, 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 6, 0.6, 8, 0] },
       layers: [
-        { id: 'sea', type: 'background', paint: { 'background-color': '#0a2636' } },
+        { id: 'sea', type: 'background', paint: { 'background-color': '#8fb4cc' } },
 { id: 'photo', type: 'raster', source: 'photo', paint: { 'raster-saturation': ['interpolate', ['linear'], ['zoom'], 5, -0.05, 11, -0.18], 'raster-contrast': 0.12, 'raster-brightness-min': ['interpolate', ['linear'], ['zoom'], 6, 0.07, 9, 0] } },
-        { id: 'blue', type: 'raster', source: 'blue', maxzoom: 9.2, paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 7.4, 1, 9, 0], 'raster-saturation': -0.12, 'raster-contrast': 0.08, 'raster-brightness-min': 0.05 } },
+        { id: 'blue', type: 'raster', source: 'blue', maxzoom: 9.2, paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 7.4, 1, 9, 0], 'raster-saturation': -0.08, 'raster-contrast': 0.02, 'raster-brightness-min': 0.2 } },
         { id: 'relief', type: 'hillshade', source: 'shade', paint: { 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 4, 0.15, 5.6, 1, 8, 0.75, 12, 0.35, 15, 0.1], 'hillshade-shadow-color': '#021019', 'hillshade-highlight-color': '#d9eff7', 'hillshade-accent-color': '#0b2a38', 'hillshade-illumination-direction': 315 } },
-        { id: 'tint', type: 'background', paint: { 'background-color': '#053244', 'background-opacity': ['interpolate', ['linear'], ['zoom'], 3.6, 0, 5.4, 0.16, 9, 0.18, 13, 0.05] } },
+        { id: 'tint', type: 'background', paint: { 'background-color': '#4d95a0', 'background-opacity': ['interpolate', ['linear'], ['zoom'], 3.6, 0, 5.4, 0.16, 9, 0.18, 13, 0.05] } },
         { id: 'clouds', type: 'raster', source: 'clouds', paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 3.4, 1, 4.8, 0.5, 5.9, 0] } },
         line('alt', is('alt'), { 'line-color': '#f1f5f7', 'line-width': w(1.2, 2.2), 'line-opacity': 0.42, 'line-dasharray': [2, 2] }),
         { id: 'alt-hit', type: 'line', source: 'route', filter: is('alt'), paint: { 'line-width': 26, 'line-opacity': 0 } },
@@ -65,12 +65,12 @@ export async function initMap(h) {
         line('casing', is('train', 'car', 'bus'), { 'line-color': '#0b1a26', 'line-width': w(4.5, 9), 'line-opacity': 0.75 }),
         line('train', is('train'), { 'line-color': '#f1f5f7', 'line-width': w(2.8, 5.5) }),
         line('train-dash', is('train'), { 'line-color': '#0b1a26', 'line-width': w(1.5, 3.4), 'line-dasharray': [3, 3] }, 'butt'),
-        line('car', is('car'), { 'line-color': '#7ccfad', 'line-width': w(2.6, 5) }),
-        line('bus', is('bus'), { 'line-color': '#e5aa70', 'line-width': w(2.6, 5) }),
+        line('car', is('car'), { 'line-color': '#5fc0a8', 'line-width': w(2.6, 5) }),
+        line('bus', is('bus'), { 'line-color': '#e39a4e', 'line-width': w(2.6, 5) }),
         line('ferry', is('ferry'), { 'line-color': '#bfe0ec', 'line-width': w(2.8, 5), 'line-dasharray': [0.1, 1.9] }),
-        line('walk', is('walk'), { 'line-color': '#efdfae', 'line-width': w(2.6, 4.5), 'line-dasharray': [0.1, 1.8] }),
+        line('walk', is('walk'), { 'line-color': '#d3c8f2', 'line-width': w(2.6, 4.5), 'line-dasharray': [0.1, 1.8] }),
         line('plane', is('plane'), { 'line-color': '#f1f5f7', 'line-width': 1.2, 'line-dasharray': [5, 4], 'line-opacity': 0.9 }),
-        { id: 'head', type: 'circle', source: 'head', paint: { 'circle-radius': ['get', 'r'], 'circle-color': '#f27a62', 'circle-stroke-color': '#f27a62', 'circle-stroke-width': 6, 'circle-stroke-opacity': 0.3 } },
+        { id: 'head', type: 'circle', source: 'head', paint: { 'circle-radius': ['get', 'r'], 'circle-color': '#d8593a', 'circle-stroke-color': '#d8593a', 'circle-stroke-width': 6, 'circle-stroke-opacity': 0.3 } },
       ],
     },
   });
@@ -89,11 +89,11 @@ export async function initMap(h) {
     if (map.isZooming() || map.isMoving()) { settle = setTimeout(decide, 160); return; }
     const z = map.getZoom();
     if (level === 'region') { if (z > Math.min(8.6, landed + 1.1)) { const c = map.getCenter(), near = trip.cities.map(x => [dist(x.c, [c.lng, c.lat]), x.id]).sort((p, q) => p[0] - q[0])[0]; if (near[0] < 1.3) hooks.onZoomIn(near[1]); } else if (z < landed - 1.2) hooks.onLost(); }
-    else if (level !== 'world' && z < Math.min(9, landed - 0.9)) hooks.onZoomOut();
+    else if (level !== 'world' && z < Math.min(landed - 0.9, Math.max(9, landed - 3))) hooks.onZoomOut();
   };
-  for (const ev of ['wheel', 'touchstart', 'touchmove', 'mousedown']) map.getCanvasContainer().addEventListener(ev, () => { touched = performance.now(); }, { passive: true });
+  for (const ev of ['wheel', 'touchstart', 'touchmove', 'mousedown']) map.getCanvasContainer().addEventListener(ev, () => { touched = true; }, { passive: true });
   map.on('dragstart', () => { reframe = null; });
-  map.on('zoom', () => { if (trip && performance.now() - touched < 1200 && !document.body.classList.contains('moving')) { reframe = null; // 地形載入也會改縮放值，只認手剛碰過的
+  map.on('zoom', () => { if (trip && touched && !document.body.classList.contains('moving')) { reframe = null; // 地形載入也會改縮放值，只認手剛碰過的
     clearTimeout(settle); settle = setTimeout(decide, 260); } });
   map.on('zoom', () => { document.body.classList.toggle('far', map.getZoom() < 4.6); });
   document.body.classList.add('far');
@@ -104,8 +104,8 @@ export async function initMap(h) {
 export const setPad = px => { pad = px; };
 const padding = (extra = 0) => {
   if (level === 'region') { const wide = innerWidth >= 900; const low = innerHeight < 740; return { top: low ? 122 : 150, bottom: (wide ? 130 : pad + (low ? 76 : 100)), left: wide ? 520 : 44, right: wide ? 90 : 44 }; } // 標註上下各佔約 100 像素
-  const wide = innerWidth >= 900, bottom = wide ? 40 : Math.min(pad, innerHeight * 0.62) + 40;
-  return { top: 74 + extra, bottom: bottom + extra * 0.4, left: (wide ? 440 : 52) + extra * 0.3, right: 52 + extra * 0.3 };
+  const wide = innerWidth >= 900, bottom = wide ? 40 : Math.min(pad, innerHeight * 0.64) + 18;
+  return { top: (wide ? 74 : 62) + extra * (wide ? 1 : 0.4), bottom: bottom + extra * 0.4, left: (wide ? 440 : 52) + extra * 0.3, right: 52 + extra * 0.3 };
 };
 const offset = () => { const p = padding(); return [(p.left - p.right) / 2, (p.top - p.bottom) / 2]; };
 let relief = true;
@@ -114,23 +114,38 @@ const mountains = v => { if (!!map.getTerrain() !== (v && relief)) map.setTerrai
 // 全圖看的是整個四國，山要誇張一點才立體
 const lift = () => level === 'region' ? 3.2 : 1.4;
 const boundsOf = pts => pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
+// 鏡頭傾斜時，平面算出來的取景會讓景點偏到面板底下。先在腦中擺好鏡頭量每個點，再平移、必要時拉遠
+function settleIn(cam, opts, pad) {
+  const { clientWidth: W, clientHeight: H } = map.getContainer();
+  let center = cam.center, zoom = cam.zoom; const tr = map.transform.clone(); tr.resize(W, H); tr.setElevation?.(0);
+  const box = { l: innerWidth >= 900 ? pad.left : pad.left * 0.6, r: W - pad.right * 0.6, t: pad.top, b: H - pad.bottom + 14 };
+  for (let k = 0; k < 7; k++) {
+    tr.setZoom(zoom); tr.setPitch(opts.pitch || 0); tr.setBearing(opts.bearing || 0); tr.setCenter(maplibregl.LngLat.convert(center));
+    const s = opts.fit.map(p => tr.locationToScreenPoint(maplibregl.LngLat.convert(p))), x0 = Math.min(...s.map(p => p.x)), x1 = Math.max(...s.map(p => p.x)), y0 = Math.min(...s.map(p => p.y)), y1 = Math.max(...s.map(p => p.y));
+    const grow = Math.min((box.r - box.l) / Math.max(1, x1 - x0), (box.b - box.t) / Math.max(1, y1 - y0)); zoom = Math.min(opts.maxZoom || 15, zoom + Math.max(-1.5, Math.min(1, Math.log2(grow) * 0.9)));
+    const dx = (x0 + x1) / 2 - (box.l + box.r) / 2, dy = (y0 + y1) / 2 - (box.t + box.b) / 2; center = tr.screenPointToLocation(new maplibregl.Point(W / 2 + dx, H / 2 + dy));
+    if (Math.hypot(dx, dy) < 2 && Math.abs(grow - 1) < 0.06) break;
+  }
+  return { center, zoom };
+}
 function flyBounds(bounds, opts = {}, again = false) {
   const { clientWidth: W, clientHeight: H } = map.getContainer(), pad = padding(opts.extra), kx = Math.min(1, W * 0.7 / (pad.left + pad.right)), ky = Math.min(1, (H - 90) / (pad.top + pad.bottom)); // 鍵盤開著時畫面很矮，留白不能吃光它
   const cam = map.cameraForBounds(bounds, { padding: { left: pad.left * kx, right: pad.right * kx, top: pad.top * ky, bottom: pad.bottom * ky }, maxZoom: opts.maxZoom || 15, bearing: opts.bearing || 0 });
   if (!cam?.center) return Promise.resolve();
+  if (opts.fit) Object.assign(cam, settleIn(cam, opts, pad));
   if (!again) reframe = () => flyBounds(bounds, { ...opts, duration: 600 }, true); framed = size();
   return fly({ center: cam.center, zoom: cam.zoom, pitch: opts.pitch || 0, bearing: opts.bearing || 0, duration: opts.duration || 2600, curve: opts.curve || 1.5 });
 }
 // 畫面大小變了（收鍵盤、轉向、工具列縮放）就照新的大小重新取景；使用者自己移過地圖就不動
 function at(o) { framed = size(); reframe = () => at({ ...o, duration: 600 }); return fly({ ...o, offset: offset() }); }
-let reframe = null, framed = '', touched = 0;
+let reframe = null, framed = '', touched = false;
 const size = () => { const c = map.getContainer(); return [c.clientWidth, c.clientHeight, level === 'region' ? Math.round(pad / 6) : 0].join(); };
 export async function refit() {
   while (document.body.classList.contains('moving')) await new Promise(r => setTimeout(r, 120));
   if (reframe && framed !== size() && !document.body.classList.contains('aiming')) await reframe();
 }
 function fly(o) {
-  map.stop(); landed = o.zoom;
+  map.stop(); landed = o.zoom; touched = false;
   if (calm) { map.jumpTo(o); return Promise.resolve(); }
   return new Promise(ok => { const id = ++flight, done = () => { clearTimeout(t); if (id === flight) { document.body.classList.remove('moving'); tidy(); } ok(); }, t = setTimeout(done, o.duration + 400); map.once('moveend', done); document.body.classList.add('moving'); map.flyTo({ ...o, essential: true }); });
 }
@@ -213,7 +228,7 @@ export function setStops(stops) {
 // 標註滑到標題或按鈕底下時先收起來，字才不會疊在一起
 function dodge() {
   const boxes = level === 'region' ? [...document.querySelectorAll('#hero > *, #tools, #cloud')].map(e => e.getBoundingClientRect()) : [...document.querySelectorAll('#hud, #tools')].map(e => e.getBoundingClientRect());
-  for (const p of level === 'region' ? cityPins : stopPins) { const el = p.getElement(), r = (el.querySelector('.board') || el).getBoundingClientRect(); el.classList.toggle('under', boxes.some(b => b.width && r.left < b.right + 6 && r.right > b.left - 6 && r.top < b.bottom + 4 && r.bottom + 22 > b.top)); }
+  for (const p of level === 'region' ? cityPins : stopPins) { const el = p.getElement(), r = (el.querySelector('.board') || el).getBoundingClientRect(); el.classList.toggle('under', level !== 'region' && boxes.some(b => b.width && r.left < b.right + 6 && r.right > b.left - 6 && r.top < b.bottom + 4 && r.bottom + 22 > b.top)); }
 }
 export const tidy = () => { if (map) { dodge(); declutter(); } };
 function declutter() {
@@ -240,7 +255,7 @@ export function point(id) { cityPins.forEach(p => p.getElement().classList.toggl
 export async function toCity(city, items, stops) {
   setLevel('city'); mountains(true); put([]); setStops([]); const known = learn(items), me = ++turn;
   const inCity = stops.filter(s => dist(s.ll, city.c) < 0.42), pts = inCity.length > 1 ? inCity.map(s => s.ll) : null;
-  await (pts ? flyBounds(boundsOf(pts), { pitch: 56, bearing: -16, extra: 34, maxZoom: 14.2, duration: 3400 }) : at({ center: city.c, zoom: city.z, pitch: 56, bearing: -16, duration: 3400 }));
+  await (pts ? flyBounds(boundsOf(pts), { pitch: innerWidth < 900 ? 38 : 56, bearing: -16, extra: 34, maxZoom: 14.2, duration: 2500, fit: pts }) : at({ center: city.c, zoom: city.z, pitch: innerWidth < 900 ? 38 : 56, bearing: -16, duration: 2500 }));
   await soon(known); if (me !== turn) return;
   setStops(stops); drawRoute(items, true);
 }
@@ -248,7 +263,7 @@ export async function toDay(items, stops, animate = true) {
   setLevel('day'); mountains(true); setStops(stops); const known = learn(items), me = ++turn;
   const pts = [...segments(items).filter(s => s.mode !== 'plane').flatMap(s => s.pts), ...stops.map(s => s.ll)];
   if (animate) put([]);
-  if (pts.length) await flyBounds(boundsOf(pts), { extra: 26, pitch: 42, maxZoom: 14.2, duration: 1900 });
+  if (pts.length) await flyBounds(boundsOf(pts), { extra: 26, pitch: innerWidth < 900 ? 34 : 42, maxZoom: 14.2, duration: 1900, fit: pts });
   await soon(known); if (me !== turn) return;
   drawRoute(items, animate);
 }

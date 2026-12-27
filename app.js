@@ -30,11 +30,34 @@ const spot = id => trip.places[id] || trip.stays.find(s => s.id === id) || trip.
 const llOf = it => it.ll || spot(it.place)?.ll;
 const typeOf = it => it.type || (/^f/.test(it.place || '') ? 'eat' : /^s\d/.test(it.place || '') ? 'rest' : ['arima', 'dogo'].includes(it.place) && !/散步/.test(it.title) ? 'spa' : ['kuromon', 'hirome', 'sunday'].includes(it.place) ? 'eat' : ['shinsai'].includes(it.place) ? 'shop' : ['nissan', 'kcz'].includes(it.place) ? 'etc' : /晚餐|午餐|早餐|蕎麥/.test(it.title) ? 'eat' : 'see');
 const srcOf = it => it.kind === 'leg' ? (it.pick === 'own' || it.mine ? 'me' : it.src || 'ai') : it.src || (it.mine ? 'me' : 'ai');
+const byTag = it => it.by ? `<i class="src me">${esc(nameOf(it.by))}加的</i>` : tag(srcOf(it));
 const tag = s => `<i class="src ${s}">${s === 'me' ? '自己找的' : 'Claude 找的'}</i>`;
 const chosen = it => it.pick === 'own' ? { name: it.ownName || '自訂方式', mode: it.ownMode || 'train', dur: it.ownDur || '', cost: null } : it.options.find(o => o.id === it.pick) || it.options.find(o => o.rec) || it.options[0];
 const legCost = it => it.cost != null && it.cost !== '' ? +it.cost : chosen(it)?.cost;
 const rate = () => +(S.list('set').find(x => x.id === 'set_rate')?.v || trip.budget.rate);
 const stopsOf = n => S.items(n).filter(x => x.kind === 'stop' && llOf(x)).map(x => ({ id: x.id, title: x.title, ll: llOf(x), me: srcOf(x) === 'me' }));
+
+/* ---- 票券：同一間住宿、同一次租車共用一組 ---- */
+const refOf = it => it.place === 'nissan' && /取車|還車/.test(it.title) ? 'nissan' : /^s\d$/.test(it.place || '') && /飯店|民宿|入住/.test(it.title) ? it.place : it.id;
+const tickets = ref => S.list('ticket').filter(t => t.ref === ref);
+const ticketStrip = ref => `<div class="tickets"><h3>票券與訂單截圖</h3><div class="strip">${tickets(ref).map(t => `<button type="button" data-photo="${t.id}"><img data-blob="${t.id}" alt="${esc(t.cap || '票券')}"></button>`).join('')}<button type="button" class="addphoto" data-act="pick" data-ref="${ref}">加截圖</button></div></div>`;
+const bookings = () => { // 訂好的東西先列出來，旁邊看得到放了沒
+  const l = [{ ref: 'l1', name: '去程機票' }, ...trip.stays.map(s => ({ ref: s.id, name: s.name })), { ref: 'nissan', name: '四國租車' }, { ref: 'l19', name: '回程機票' }], known = new Set(l.map(x => x.ref));
+  for (const t of S.list('ticket')) if (!known.has(t.ref)) { known.add(t.ref); const it = S.items().find(x => x.id === t.ref); if (it) l.push({ ref: t.ref, name: it.title }); }
+  return l.map(x => ({ ...x, list: tickets(x.ref) }));
+};
+const ticketList = () => { const l = bookings(), have = l.filter(x => x.list.length).length; return `<details class="more tkbox"><summary>票券<span>${have} / ${l.length} 已放</span></summary><ul>${l.map(x => `<li><b>${esc(x.name)}</b>${x.list.length ? `<button type="button" data-photo="${x.list[0].id}">打開${x.list.length > 1 ? ` ${x.list.length} 張` : ''}</button>` : ''}<button type="button" data-act="pick" data-ref="${x.ref}">加截圖</button></li>`).join('')}</ul></details>`; };
+
+/* ---- 行程照片：兩個人各一欄，同一個地方拍的可以比較 ---- */
+const shots = id => S.list('photo').filter(p => p.item === id).sort((x, y) => (x.ts || 0) - (y.ts || 0)), whose = (l, k) => l.filter(p => (p.by || 'a') === k);
+function duo(id) {
+  const l = shots(id), it = S.items().find(x => x.id === id), me = meIs() || 'a';
+  return `<div class="duo" data-item="${id}"><h3>照片</h3><div class="cols">${['a', 'b'].map(k => `<div><b>${esc(nameOf(k))}</b>${whose(l, k).map(p => `<button type="button" data-photo="${p.id}"><img data-blob="${p.id}" alt="${esc(nameOf(k))}拍的${esc(it.title)}"></button>`).join('')}${k === me ? `<button type="button" class="addphoto" data-act="pick" data-day="${it.day}" data-item="${id}">加照片</button>` : whose(l, k).length ? '' : '<p>還沒有照片</p>'}</div>`).join('')}</div>${whose(l, 'a').length && whose(l, 'b').length ? `<button type="button" class="addbtn" data-act="compare" data-id="${id}">放大比較</button>` : ''}</div>`;
+}
+function compareDlg(id) {
+  const l = shots(id), it = S.items().find(x => x.id === id);
+  openDlg(`<h2>${esc(it.title)}</h2><div class="vs">${['a', 'b'].map(k => `<section><b>${esc(nameOf(k))}</b><div>${whose(l, k).map(p => `<img data-blob="${p.id}" alt="${esc(nameOf(k))}拍的">`).join('')}</div></section>`).join('')}</div>`); dlg.classList.add('tall'); dlg.back = null;
+}
 
 /* ---- 現在與下一步 ---- */
 const fake = new URLSearchParams(location.search).get('now'), t00 = Date.now(), clock = () => fake ? Date.parse(fake) + Date.now() - t00 : Date.now(); // ?now=2027-01-03T10:00+09:00 可預覽當天畫面
@@ -45,10 +68,23 @@ const until = ms => { const m = Math.max(1, Math.round(ms / 6e4)), d = Math.floo
 const goTo = it => it.nav || (it.kind === 'stop' ? 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(it.ll ? [it.ll[1], it.ll[0]].join(',') : spot(it.place)?.ja || it.q || it.title) : '');
 function nextCard() {
   const it = nextItem(); if (!it) return '<section class="next"><p>旅程結束了</p><h2>歡迎回家</h2></section>';
-  const o = it.kind === 'leg' ? chosen(it) : null, nav = goTo(it);
-  return `<section class="next"><p>下一步，${until(whenOf(it) - clock())}</p><h2>${esc(it.title)}</h2><p>${it.time.includes('/') ? '' : md(dayOf(it.day)) + ' '}${esc(it.time)}${o ? `，${esc(o.name)}` : ''}</p><div class="cta">${nav ? `<a class="in" href="${nav}" target="_blank" rel="noopener">導航</a>` : ''}<button type="button" data-${it.kind === 'leg' ? 'leg' : 'stop'}="${it.id}">看細節</button></div></section>`;
+  const o = it.kind === 'leg' ? chosen(it) : null, nav = goTo(it), tk = tickets(refOf(it))[0];
+  return `<section class="next"><p>下一步，${until(whenOf(it) - clock())}</p><h2>${esc(it.title)}</h2><p>${it.time.includes('/') ? '' : md(dayOf(it.day)) + ' '}${esc(it.time)}${o ? `，${esc(o.name)}` : ''}</p><div class="cta">${nav ? `<a class="in" href="${nav}" target="_blank" rel="noopener">導航</a>` : ''}<button type="button" data-${it.kind === 'leg' ? 'leg' : 'stop'}="${it.id}">看細節</button></div><div class="acts">${tk ? `<button type="button" data-photo="${tk.id}">打開票券</button>` : ''}<button type="button" data-act="shift" data-id="${it.id}">調整時間</button></div></section>`;
 }
 const todos = () => { const n = trip.days.find(d => d.date >= todayStr())?.n || 9, before = clock() < whenOf(trip.items[0]); return trip.alerts.map((x, i) => ({ ...x, id: 'todo_' + i })).filter(x => (before || (x.day >= n && x.day <= n + 1)) && !S.list('todo').find(r => r.id === x.id)?.done); };
+
+/* ---- 誰付的錢：a、b 兩個人，名字會同步，「我是誰」只記在這支手機 ---- */
+const setv = id => S.list('set').find(x => x.id === 'set_' + id)?.v, nameOf = k => setv('n' + k) || trip.people?.[k] || (k === 'a' ? '第一人' : '第二人'), named = () => !!(setv('na') || trip.people);
+const meIs = () => { try { return localStorage.getItem('me'); } catch { return null; } }, meSet = k => { try { localStorage.setItem('me', k); S.setWho(k); } catch { /* 無痕模式 */ } }, otherOf = k => k === 'a' ? 'b' : 'a';
+const forOf = e => e.for || (e.split ? 'both' : e.paid || 'own');
+function settle() { // net：b 欠 a 多少台幣
+  let net = 0, blank = 0, paid = { a: 0, b: 0 };
+  for (const e of S.list('expense')) {
+    if (!e.paid) { blank++; continue; } const v = e.cur === 'TWD' ? +e.amount : e.amount * rate(), f = forOf(e), owed = f === 'both' ? v / 2 : f === e.paid || f === 'own' ? 0 : v;
+    if (e.cat !== 'settle') paid[e.paid] += v; net += e.paid === 'a' ? owed : -owed;
+  }
+  return { net: Math.round(net), blank, paid };
+}
 
 /* ---- 預算（每人，新台幣） ---- */
 function budget() {
@@ -60,7 +96,7 @@ function budget() {
     v = (+v || 0) * r; if (!v) continue;
     sum[it.kind === 'leg' ? 'move' : typeOf(it) === 'eat' ? 'eat' : 'fun'] += v; byDay[it.day] += v;
   }
-  for (const e of ex) { const v = e.cur === 'TWD' ? +e.amount : e.amount * r, each = e.split ? v / 2 : v; sum[e.cat] += each; byDay[e.day] += each; }
+  for (const e of ex) { if (e.cat === 'pre' || e.cat === 'settle') continue; const v = e.cur === 'TWD' ? +e.amount : e.amount * r, f = forOf(e), each = f === 'both' ? v / 2 : f !== 'own' && meIs() && f !== meIs() ? 0 : v; sum[e.cat] += each; byDay[e.day] += each; }
   return { r, byDay, unknown, rows: [
     { id: 'flight', name: '機票', used: b.flight / 2, cap: b.flight / 2, paid: true },
     { id: 'stay', name: '住宿', used: b.stay / 2, cap: b.stay / 2, paid: true },
@@ -75,13 +111,7 @@ function animate(root) {
   for (const el of $$('.track', root)) { const k = 'bar' + el.closest('.gauge').dataset.g, p = el.dataset.p, from = lastNum[k] ?? 0, set = x => { $('i', el).style.width = x + '%'; $('u', el).style.left = x + '%'; }; set(from); void el.offsetWidth; requestAnimationFrame(() => set(p)); lastNum[k] = p; }
 }
 const party = () => confetti({ particleCount: 70, spread: 80, startVelocity: 34, origin: { y: 0.72 }, colors: ['#f1f5f7', '#bfe0ec', '#f27a62'], disableForReducedMotion: true, zIndex: 70 });
-const gauge = x => {
-  const p = x.cap ? Math.min(100, x.used / x.cap * 100) : 0, over = x.cap && x.used > x.cap + 1;
-  const left = x.paid ? '已付清' : !x.cap ? '還沒設預算' : over ? `超出 ${ntd(x.used - x.cap)}` : `還剩 ${ntd(x.cap - x.used)}`;
-  return `<div class="gauge ${over ? 'over' : ''} ${x.paid ? 'paid' : ''} ${x.cap ? '' : 'nocap'}" data-g="${x.id}"><div class="gh"><b>${x.name}</b><span>${left}</span></div>
-    <div class="track" data-p="${p}" role="img" aria-label="${x.name}已用 ${ntd(x.used)}${x.cap ? '，預算 ' + ntd(x.cap) : ''}"><i style="width:${p}%"></i><u style="left:${p}%"></u></div>
-    <div class="gf"><span>${roll(x.id, x.used)}</span>${x.cap ? `<span>${ntd(x.cap)}</span>` : `<button type="button" data-act="cap" data-id="${x.id}">設定預算</button>`}</div></div>`;
-};
+const gauge = x => `<div class="gauge ${x.cap && x.used > x.cap + 1 ? 'over' : ''}" data-g="${x.id}"><b>${x.name}</b><span>${roll(x.id, x.used)}</span><em>${x.paid ? '已付清' : x.cap ? `/ ${Math.round(x.cap).toLocaleString()}` : `<button type="button" data-act="cap" data-id="${x.id}">設預算</button>`}</em></div>`;
 
 /* ---- 天氣 ---- */
 const sky = k => `<img class="wi" src="vendor/weather/${k}.svg" alt="">`;
@@ -96,8 +126,9 @@ const pref = k => { try { return localStorage.getItem(k) !== 'off'; } catch { re
 
 /* ---- 地圖底頁 ---- */
 const dayChips = days => `<div class="days">${days.map(d => `<button type="button" data-day="${d.n}" ${view.day === d.n ? 'aria-current="date"' : ''}><b>${md(d)}</b><span>週${d.wd}</span>${chipWx(d)}</button>`).join('')}</div>`;
-const legRow = (it, cls = '') => { const o = chosen(it), c = legCost(it); return `<li class="leg ${o?.mode}${typeof cls === 'string' ? cls : ''}"><time>${timeTag(it.time)}</time><button type="button" data-leg="${it.id}">${icon(o?.mode || 'train')}<span><b>${esc(it.title)}</b><em>${esc([o?.name, o?.dur].filter(Boolean).join('，'))}</em>${srcOf(it) === 'me' ? tag('me') : ''}</span><strong>${c != null ? yen(c) : ''}<small>${it.pick ? '已選' : it.options.length > 1 ? '建議' : ''}</small></strong></button></li>`; };
-const srcKey = list => { const me = list.filter(x => srcOf(x) === 'me').length; return `<p class="srckey"><span class="me">自己找的 ${me}</span><span class="ai">Claude 找的 ${list.length - me}</span></p>`; };
+const tkMark = it => { const n = tickets(refOf(it)).length, p = shots(it.id).length; return (n ? `<i class="tk">票券 ${n}</i>` : '') + (p ? `<i class="tk">照片 ${p}</i>` : ''); };
+const legRow = (it, cls = '') => { const o = chosen(it), c = legCost(it); return `<li class="leg ${o?.mode}${typeof cls === 'string' ? cls : ''}"><time>${timeTag(it.time)}</time><button type="button" data-leg="${it.id}">${icon(o?.mode || 'train')}<span><b>${esc(it.title)}</b><em>${esc([o?.name, o?.dur].filter(Boolean).join('，'))}</em>${srcOf(it) === 'me' ? byTag(it) : ''}${tkMark(it)}</span><strong>${c != null ? yen(c) : ''}<small>${it.pick ? '已選' : it.options.length > 1 ? '建議' : ''}</small></strong></button></li>`; };
+const srcKey = list => { const me = list.filter(x => srcOf(x) === 'me').length; return `<p class="srckey"><span class="me">自己找的 ${me}</span><span class="ai">Claude 找的 ${list.length - me}</span>${list.length ? `<button type="button" data-act="shift" data-day="${list[0].day}">調整時間</button>` : ''}</p>`; };
 function timeline(n) {
   const list = S.items(n), nx = nextItem()?.id, live = dayOf(n).date === todayStr(); let html = '';
   const st = it => live && whenOf(it) < clock() ? ' past' : it.id === nx ? ' nx' : '';
@@ -107,7 +138,7 @@ function timeline(n) {
       html += legRow(it, st(it));
     } else {
       const p = spot(it.place);
-      html += `<li class="stopr ${srcOf(it)}${st(it)}"><time>${esc(it.time)}</time><button type="button" data-stop="${it.id}"><span><b>${esc(it.title)}</b>${it.note ? `<em>${esc(it.note)}</em>` : ''}${it.cost ? `<em>每人 ${yen(it.cost)}</em>` : ''}${srcOf(it) === 'me' ? tag('me') : ''}</span>${p?.img ? `<img src="${p.img.u}" alt="" loading="lazy" crossorigin="anonymous">` : `<span class="ti">${icon(typeOf(it))}</span>`}</button></li>`;
+      html += `<li class="stopr ${srcOf(it)}${st(it)}"><time>${esc(it.time)}</time><button type="button" data-stop="${it.id}"><span><b>${esc(it.title)}</b>${it.note ? `<em>${esc(it.note)}</em>` : ''}${it.cost ? `<em>每人 ${yen(it.cost)}</em>` : ''}${srcOf(it) === 'me' ? byTag(it) : ''}${tkMark(it)}</span>${p?.img ? `<img src="${p.img.u}" alt="" loading="lazy" crossorigin="anonymous">` : `<span class="ti">${icon(typeOf(it))}</span>`}</button></li>`;
     }
   });
   return `${srcKey(list)}<ol class="line">${html}</ol><button type="button" class="addbtn" data-act="insert" data-day="${n}" data-time="${list.length ? between(list.at(-1).time, '23:00') : '10:00'}">新增行程</button>`;
@@ -122,17 +153,19 @@ function photoStrip(n) {
   return `<div class="strip">${ph.map(p => `<button type="button" data-photo="${p.id}"><img data-blob="${p.id}" alt="${esc(p.cap || '旅行照片')}"></button>`).join('')}<button type="button" class="addphoto" data-act="pick" data-day="${n}">加照片</button></div>`;
 }
 function renderSheet() {
-  const el = $('#sheet-body'), top = el.scrollTop;
+  const el = $('#sheet-body'), top = el.scrollTop, wasOpen = openOnes(el);
   if (view.level === 'region') {
     const l = todos(), today = todayStr();
     el.innerHTML = `${nextCard()}
       ${l.length ? `<h3>先處理</h3><ul class="todos">${l.map(x => `<li><input type="checkbox" data-todo="${x.id}" aria-label="完成：${esc(x.t)}"><details><summary>${esc(x.t)}</summary><p>${esc(x.b)}</p></details></li>`).join('')}</ul>` : ''}
+      ${ticketList()}
       <h3>每天</h3><ol class="dlist">${trip.days.map(d => { const w = W.at(d.city, d.date); return `<li><button type="button" data-day="${d.n}" ${d.date === today ? 'aria-current="date"' : ''}><time>${md(d)}</time><b>${esc(d.title)}</b>${w ? `<span>${sky(w.kind)}${w.max}°</span>` : ''}</button></li>`; }).join('')}</ol>`;
   } else {
     const d = dayOf(view.day), c = cityOf(view.city);
     el.innerHTML = `${dayChips(view.wide ? trip.days : trip.days.filter(x => c.days.includes(x.n)))}<header><h2>${esc(d.title)}</h2></header>${wxDay(d)}${timeline(view.day)}${photoStrip(view.day)}`;
     Snow.setLevel(W.snowLevel(view.city, d.date));
   }
+  reopen(el, wasOpen);
   el.scrollTop = top; fillBlobs(el); animate(el); $$('.days [aria-current]', el).forEach(x => { const p = x.parentElement; p.scrollLeft = x.offsetLeft - p.offsetLeft - (p.clientWidth - x.offsetWidth) / 2; });
 }
 async function fillBlobs(root) {
@@ -210,51 +243,54 @@ const PAGES = {
     return `<h2>住宿</h2><p>兩人共 ${ntd(trip.budget.stay)}，每人每晚約 ${ntd(trip.budget.stay / 2 / 8)}。</p>` + trip.stays.map(s => {
       const own = S.list('photo').find(p => p.stay === s.id);
       return `<article class="stay">${own ? `<img class="cover" data-blob="${own.id}" alt="${esc(s.name)}">` : aerial(s.ll)}<div><h3>${esc(s.name)}</h3>${tag('me')}<p>${s.date}，${s.nights} 晚，兩人 ${ntd(s.twd)}</p><p>${esc(s.addr)}</p><ul>${s.tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
-        <div class="acts"><a href="${mapsLink(s.ja)}" target="_blank" rel="noopener">Google 地圖與照片</a><button type="button" data-fly="${s.id}">飛到這裡</button><button type="button" data-act="pick" data-day="${s.day}" data-stay="${s.id}">換成自己的照片</button></div></div></article>`;
+        <div class="acts"><a href="${mapsLink(s.ja)}" target="_blank" rel="noopener">Google 地圖與照片</a><button type="button" data-fly="${s.id}">飛到這裡</button><button type="button" data-act="pick" data-day="${s.day}" data-stay="${s.id}">換成自己的照片</button></div>${ticketStrip(s.id)}</div></article>`;
     }).join('') + `<h2>美食</h2><div class="foods">${trip.foods.map(f => `<article>${`<img src="${f.img.u}" alt="${esc(f.name)}" loading="lazy" crossorigin="anonymous">`}<h3>${esc(f.name)}</h3>${tag('ai')}<p>${esc(f.desc)}</p>${f.gen ? '<small class="credit">示意照片</small>' : ''}${credit(f.img)}<div class="acts"><a href="${mapsLink(f.ja)}" target="_blank" rel="noopener">Google 地圖</a><button type="button" data-fly="${f.id}">飛到這裡</button><button type="button" data-addfood="${f.id}">排進行程</button></div></article>`).join('')}</div>`;
   },
   photo() {
     const ph = S.list('photo').filter(p => !p.stay);
-    return `<h2>相簿</h2>${ph.length ? '' : '<p>還沒有照片。從下面任一天加進來，會自動縮小存放。</p>'}` + trip.days.map(d => `<h3>${md(d)} ${cityOf(d.city).name}</h3><div class="grid">${ph.filter(p => p.day === d.n).map(p => `<button type="button" data-photo="${p.id}"><img data-blob="${p.id}" alt="${esc(p.cap || '旅行照片')}"></button>`).join('')}<button type="button" class="addphoto" data-act="pick" data-day="${d.n}">加照片</button></div>`).join('');
+    return `<h2>相簿</h2>${ph.length ? '' : '<p>還沒有照片。從下面任一天加進來，會自動縮小存放。</p>'}` + trip.days.map(d => `<h3>${md(d)} ${cityOf(d.city).name}</h3><div class="grid">${ph.filter(p => p.day === d.n).map(p => `<button type="button" data-photo="${p.id}"><img data-blob="${p.id}" alt="${esc(p.cap || '旅行照片')}">${p.by ? `<i class="by">${esc(nameOf(p.by))}</i>` : ''}</button>`).join('')}<button type="button" class="addphoto" data-act="pick" data-day="${d.n}">加照片</button></div>`).join('');
   },
   budget() {
-    const b = budget(), used = b.rows.reduce((a, x) => a + x.used, 0), max = Math.max(1, ...Object.values(b.byDay)), ex = S.list('expense').sort((x, y) => y.day - x.day);
-    return `<h2>預算</h2><p class="big"><b>${roll('all', used)}</b><span>每人目前合計（已付清加上已排的）</span></p>
+    const b = budget(), used = b.rows.reduce((a, x) => a + x.used, 0), due = settle(), ex = S.list('expense').sort((x, y) => y.day - x.day);
+    const line = e => `<li><button type="button" class="row" data-exp="${e.id}"><span><b>${esc(e.title)}</b> <em>${e.cat === 'settle' ? `${esc(nameOf(e.paid))}還${esc(nameOf(e.for))}` : `${e.paid ? `${esc(nameOf(e.paid))}付` : '誰付的？'}${{ both: '，平分', own: '' }[forOf(e)] ?? `，算${esc(nameOf(forOf(e)))}`}`}</em></span><strong>${e.cur === 'TWD' ? ntd(e.amount) : yen(e.amount)}</strong></button></li>`;
+    return `<h2>預算</h2><p class="big"><b>${roll('all', used)}</b><span>每人合計</span></p>
       <div class="gauges">${b.rows.map(gauge).join('')}</div>
-      ${b.unknown ? `<p class="hint">還有 ${b.unknown} 段交通沒有金額，例如過路費和油錢。知道後點進那段填上，預算才會準。</p>` : ''}
       <button type="button" class="addbtn" data-act="expense">記一筆花費</button>
-      <h3>每天花多少</h3><div class="bars">${trip.days.map(d => `<div><span>${b.byDay[d.n] ? Math.round(b.byDay[d.n]).toLocaleString() : ''}</span><i style="height:${Math.round(b.byDay[d.n] / max * 100)}px"></i><b>${md(d)}</b></div>`).join('')}</div><p class="hint">每人新台幣，不含機票、住宿和租車費。</p>
-      ${ex.length ? `<h3>記帳</h3><ul class="exp">${ex.map(e => `<li><span><b>${esc(e.title)}</b><em>${md(dayOf(e.day))}${e.split ? '，兩人平分' : ''}</em></span><strong>${e.cur === 'TWD' ? ntd(e.amount) : yen(e.amount)}</strong><button type="button" data-delexp="${e.id}">刪除</button></li>`).join('')}</ul>` : ''}
-      <details class="more"><summary>匯率與預算設定</summary><form class="fields" data-form="caps"><label>1 日圓換多少台幣<input name="rate" inputmode="decimal" value="${b.r}"></label><label>吃喝預算（每人 NT$）<input name="eat" inputmode="numeric" value="${b.rows[3].cap || ''}"></label><label>玩樂購物預算（每人 NT$）<input name="fun" inputmode="numeric" value="${b.rows[4].cap || ''}"></label><button type="submit">儲存設定</button></form></details>
+      ${ex.length ? `<h3>結算</h3><p class="owe">${due.net ? `<span><b>${esc(nameOf(due.net > 0 ? 'b' : 'a'))}</b> 給 <b>${esc(nameOf(due.net > 0 ? 'a' : 'b'))}</b></span><strong>${ntd(Math.abs(due.net))}</strong><button type="button" data-act="settle">已還</button>` : '<span>互不相欠</span>'}</p>${due.blank ? `<p class="hint">${due.blank} 筆還沒寫誰付的，沒有算進來。</p>` : ''}
+      <h3>記帳</h3><div class="exp">${trip.days.filter(d => ex.some(e => e.day === d.n)).reverse().map(d => `<h4>${md(d)} 週${d.wd}</h4><ul>${ex.filter(e => e.day === d.n).map(line).join('')}</ul>`).join('')}</div>` : ''}
+      <details class="more"><summary>每天花多少</summary><ul class="exp">${trip.days.map(d => `<li><span>${md(d)} 週${d.wd}</span><strong>${ntd(b.byDay[d.n])}</strong></li>`).join('')}</ul></details>
+      <details class="more"><summary>匯率與預算設定</summary><form class="fields" data-form="caps"><label>1 日圓換多少台幣<input name="rate" inputmode="decimal" value="${b.r}"></label><label>吃喝預算（每人 NT$）<input name="eat" inputmode="numeric" value="${b.rows[3].cap || ''}"></label><label>玩樂購物預算（每人 NT$）<input name="fun" inputmode="numeric" value="${b.rows[4].cap || ''}"></label>${named() ? `<label>第一個人的名字<input name="na" maxlength="12" value="${esc(nameOf('a'))}"></label><label>第二個人的名字<input name="nb" maxlength="12" value="${esc(nameOf('b'))}"></label><label>這支手機是誰的<select name="me"><option value="a">${esc(nameOf('a'))}</option><option value="b" ${meIs() === 'b' ? 'selected' : ''}>${esc(nameOf('b'))}</option></select></label>` : ''}<button type="submit">儲存設定</button></form></details>
       <details class="more"><summary>已付款明細</summary><ul class="exp">${trip.budget.flights.map(f => `<li><span><b>${esc(f[0])}</b><em>兩人</em></span><strong>${ntd(f[1])}</strong></li>`).join('')}${trip.stays.map(s => `<li><span><b>${esc(s.name)}</b><em>${s.date}</em></span><strong>${ntd(s.twd)}</strong></li>`).join('')}<li><span><b>四國租車</b><em>兩人，${trip.carDate}</em></span><strong>${ntd(trip.budget.car)}</strong></li></ul></details>`;
   },
 };
-function renderPage() { const p = $('#page'), t = p.scrollTop; p.innerHTML = `<div class="wrap">${PAGES[tab]()}</div>`; p.scrollTop = t; fillBlobs(p); animate(p); }
+function renderPage(force) { const p = $('#page'), t = p.scrollTop; if (!force && p.contains(document.activeElement) && document.activeElement.matches('input, select, textarea')) return; const was = p.dataset.tab === tab ? openOnes(p) : []; p.dataset.tab = tab; p.innerHTML = `<div class="wrap">${PAGES[tab]()}</div>`; reopen(p, was); p.scrollTop = t; fillBlobs(p); animate(p); }
 function setTab(t) {
-  const same = tab === t; tab = t; document.body.dataset.tab = t; hush(); $$('#tabs button').forEach(b => b.toggleAttribute('aria-current', b.dataset.tab === t));
+  const same = tab === t; tab = t; $('#toast').classList.remove('on'); document.body.dataset.tab = t; hush(); $$('#tabs button').forEach(b => b.toggleAttribute('aria-current', b.dataset.tab === t));
   $('#page').hidden = t === 'map'; $('#sheet').hidden = t !== 'map'; hud();
-  if (t === 'map') renderSheet(); else { renderPage(); if (!same) $('#page').scrollTop = 0; }
+  if (t === 'map') renderSheet(); else { renderPage(true); if (!same) $('#page').scrollTop = 0; }
   dispatchEvent(new CustomEvent('tour', { detail: 'tab:' + t }));
 }
 const refresh = () => { if (view.level === 'region') { hero(); syncPad(); M.refit(); } tab === 'map' ? renderSheet() : renderPage(); };
+const openOnes = root => $$('details[open] > summary', root).map(s => s.textContent), reopen = (root, l) => $$('summary', root).forEach(s => { if (l.includes(s.textContent)) s.parentElement.open = true; }); // 同步進來重畫時，展開的東西留著
 
 /* ---- 對話框 ---- */
 const dlg = $('#dlg');
 function openDlg(html, onSubmit) {
   hush();
+  dlg.classList.remove('tall'); dlg.back = null;
   dlg.innerHTML = `<form method="dialog"><button type="button" class="x" data-close aria-label="關閉">關閉</button>${html}</form>`;
   dlg.onsubmit = e => { e.preventDefault(); onSubmit?.(new FormData(e.target)); };
   if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; fillBlobs(dlg);
 }
 dlg.addEventListener('change', e => { const k = e.target.dataset.pref; if (k) { (k === 'snow' ? Snow.toggle : M.setRelief)(e.target.checked); try { localStorage.setItem(k, e.target.checked ? 'on' : 'off'); } catch { /* 無痕模式 */ } } });
 dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[data-close]')) dlg.close(); });
-const toast = (t, ms = 2600) => { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), ms); };
+const toast = (t, ms = 2600, undo) => { const el = $('#toast'); el.textContent = t; if (undo) { const b = document.createElement('button'); b.type = 'button'; b.textContent = '復原'; b.onclick = undo; el.append(b); } el.classList.toggle('undo', !!undo); el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), ms); };
 const daySelect = v => `<select name="day">${trip.days.map(d => `<option value="${d.n}" ${d.n === v ? 'selected' : ''}>${md(d)} 週${d.wd} ${cityOf(d.city).name}</option>`).join('')}</select>`;
 const num = v => v === '' || v == null ? null : +String(v).replace(/[^\d.]/g, '') || 0;
 
 function legDlg(id, show) {
   const it = S.items().find(x => x.id === id), cur = show || it.pick || it.options.find(o => o.rec)?.id || it.options[0]?.id || 'own';
-  openDlg(`<h2>${esc(it.title)}</h2>${tag(srcOf(it))}${it.note ? `<p>${esc(it.note)}</p>` : ''}
+  openDlg(`<h2>${esc(it.title)}</h2>${byTag(it)}${it.note ? `<p>${esc(it.note)}</p>` : ''}
     <div class="opts">${it.options.map(o => `<label class="opt ${o.mode}"><input type="radio" name="pick" value="${o.id}" ${cur === o.id ? 'checked' : ''}>
       <span class="oh">${icon(o.mode)}<b>${esc(o.name)}</b>${o.rec && it.options.length > 1 ? '<mark>建議</mark>' : ''}</span>
       <span class="om"><b>${esc(o.dur)}</b><b>${o.cost != null ? yen(o.cost) : '費用另計'}</b></span>
@@ -262,7 +298,7 @@ function legDlg(id, show) {
       <label class="opt"><input type="radio" name="pick" value="own" ${cur === 'own' ? 'checked' : ''}><span class="oh"><b>自己填</b></span>
       <span class="own"><select name="ownMode" aria-label="方式">${Object.entries(MODES).map(([k, v]) => `<option value="${k}" ${it.ownMode === k ? 'selected' : ''}>${v}</option>`).join('')}</select><input name="ownName" placeholder="怎麼去" value="${esc(it.ownName)}"><input name="ownDur" placeholder="多久" value="${esc(it.ownDur)}"></span></label></div>
     <div class="fields two"><label>出發時間<input name="time" value="${esc(it.time)}"></label><label>實際花費（每人 ¥）<input name="cost" inputmode="numeric" placeholder="不填就用估計值" value="${it.cost ?? ''}"></label></div>
-    <div class="fields"><label>備註、訂位代號<textarea name="memo" rows="2">${esc(it.memo)}</textarea></label></div>
+    <div class="fields"><label>備註、訂位代號<textarea name="memo" rows="2">${esc(it.memo)}</textarea></label></div>${ticketStrip(refOf(it))}
     <div class="acts">${it.nav ? `<a href="${it.nav}" target="_blank" rel="noopener">用 Google 地圖導航</a>` : ''}${it.mine ? '<button type="button" data-act="del" data-id="' + id + '">刪除</button>' : ''}</div>
     <button type="submit" class="go">儲存</button>`, async f => {
     const before = budget().rows[2].used;
@@ -275,8 +311,9 @@ function legDlg(id, show) {
 function stopView(id) {
   const it = S.items().find(x => x.id === id), p = spot(it.place);
   openDlg(`${p?.img ? `<img class="hero" src="${p.img.u}" alt="${esc(p.cap || p.name)}" crossorigin="anonymous">${p.cap ? `<small class="credit">${esc(p.cap)}</small>` : ''}${p.gen ? '<small class="credit">示意照片</small>' : ''}${credit(p.img)}` : ''}
-    <h2>${esc(it.title)}</h2>${tag(srcOf(it))}<p>${md(dayOf(it.day))} ${esc(it.time)}</p>${it.note ? `<p>${esc(it.note)}</p>` : ''}${p?.desc ? `<p>${esc(p.desc)}</p>` : ''}${p?.addr ? `<p>${esc(p.addr)}</p>` : ''}
-    <div class="acts"><a href="${esc(it.url || (it.ll ? mapsLink(`${it.ll[1]},${it.ll[0]}`) : mapsLink(p?.ja || it.q || it.title)))}" target="_blank" rel="noopener">${it.url?.includes('apple') ? 'Apple' : 'Google'} 地圖</a>${llOf(it) ? `<button type="button" data-flystop="${id}">飛到這裡</button>` : ''}<button type="button" data-act="edit" data-id="${id}">修改</button><button type="button" data-act="del" data-id="${id}">刪除</button></div>`);
+    <h2>${esc(it.title)}</h2>${byTag(it)}<p>${md(dayOf(it.day))} ${esc(it.time)}</p>${it.note ? `<p>${esc(it.note)}</p>` : ''}${p?.desc ? `<p>${esc(p.desc)}</p>` : ''}${p?.addr ? `<p>${esc(p.addr)}</p>` : ''}
+    <div class="acts"><a href="${esc(it.url || (it.ll ? mapsLink(`${it.ll[1]},${it.ll[0]}`) : mapsLink(p?.ja || it.q || it.title)))}" target="_blank" rel="noopener">${it.url?.includes('apple') ? 'Apple' : 'Google'} 地圖</a>${llOf(it) ? `<button type="button" data-flystop="${id}">飛到這裡</button>` : ''}<button type="button" data-act="edit" data-id="${id}">修改</button><button type="button" data-act="shift" data-id="${id}">調整時間</button><button type="button" data-act="del" data-id="${id}">刪除</button></div>${duo(id)}${ticketStrip(refOf(it))}`); dlg.back = () => stopView(id);
+
 }
 function stopDlg(o) { // 新增或修改：先選做什麼，再拉時間
   const edit = !!o.id, m = toMin(o.time), type = o.type || (edit ? typeOf(o) : 'eat'), day = o.day;
@@ -335,34 +372,98 @@ function aim(ll) {
     const [no, yes] = $$('button', bar); no.onclick = () => end(null); yes.onclick = () => end(M.center());
   });
 }
+/* 睡過頭或提早出門：從某一項開始，後面一起挪 */
+const fixedTime = it => (it.kind === 'leg' && ['plane', 'ferry'].includes(chosen(it)?.mode)) || (it.kind === 'stop' && /取車|還車/.test(it.title));
+function shiftDlg(day, from) {
+  const list = S.items(day).filter(x => /^\d{1,2}:\d\d$/.test(x.time)); if (!list.length) return toast('這天沒有可以調整的行程');
+  const live = dayOf(day).date === todayStr(); let start = from && list.some(x => x.id === from) ? from : (live && list.find(x => whenOf(x) > clock()) || list[0]).id, by = 30; const off = new Set(list.filter(fixedTime).map(x => x.id));
+  openDlg(`<h2>調整時間</h2><p>${md(dayOf(day))} 週${dayOf(day).wd}</p><div class="fields"><label>從哪一項開始<select name="from">${list.map(x => `<option value="${x.id}" ${x.id === start ? 'selected' : ''}>${x.time} ${esc(x.title)}</option>`).join('')}</select></label></div>
+    <div class="step"><button type="button" data-by="-15" aria-label="提前 15 分">−</button><output></output><button type="button" data-by="15" aria-label="延後 15 分">＋</button></div><ul class="shift"></ul><div class="notes" role="status"></div><button type="submit" class="go">套用</button>`, async () => {
+    const p = plan(); if (p.bad || !p.move.length || !by) return;
+    const back = p.move.map(x => [x.id, x.kind, { time: x.time }]); await S.patchAll(p.move.map(x => [x.id, x.kind, { time: x.to }])); dlg.close(); redraw(day);
+    toast(`${by > 0 ? '延後' : '提前'}了 ${p.move.length} 項`, 9000, async () => { await S.patchAll(back); redraw(day); toast('已復原'); });
+  });
+  const go = $('.go', dlg);
+  const plan = () => {
+    const i = list.findIndex(x => x.id === start), tail = list.slice(i), move = tail.filter(x => !off.has(x.id)).map(x => ({ ...x, n: toMin(x.time) + by, to: toTime(toMin(x.time) + by) })), stay = tail.filter(x => off.has(x.id)), notes = []; let bad = false;
+    if (move.some(x => x.n > 1439)) { notes.push('有行程會超過午夜，請少延一點，或取消勾選。'); bad = true; }
+    if (move.some(x => x.n < 0)) { notes.push('時間會變成前一天，請少提前一點。'); bad = true; }
+    for (const s of stay) { const hit = by > 0 ? move.find(x => toMin(x.time) <= toMin(s.time) && x.n >= toMin(s.time) && x.id !== s.id && list.indexOf(x) < list.indexOf(s)) : move.find(x => list.indexOf(x) > list.indexOf(s) && x.n <= toMin(s.time)); if (hit) notes.push(`「${hit.title}」會和 ${s.time} 的「${s.title}」撞在一起。`); }
+    const prev = list[i - 1]; if (by < 0 && prev && move[0] && move[0].n <= toMin(prev.time)) notes.push(`「${move[0].title}」會早於前一項「${prev.title}」。`);
+    const ride = move.filter(x => x.kind === 'leg' && ['train', 'bus', 'ferry', 'plane'].includes(chosen(x)?.mode)); if (by && ride.length) notes.push(`${ride.map(x => `「${x.title}」`).join('')}要改搭別班，先查時刻表再出發。`);
+    return { tail, move, notes, bad };
+  };
+  const draw = () => {
+    const p = plan(), to = new Map(p.move.map(x => [x.id, x.to])); $('.step output', dlg).textContent = by ? `${by > 0 ? '延後' : '提前'} ${Math.abs(by) >= 60 ? `${Math.floor(Math.abs(by) / 60)} 小時${Math.abs(by) % 60 ? ` ${Math.abs(by) % 60} 分` : ''}` : `${Math.abs(by)} 分`}` : '不變';
+    $('.shift', dlg).innerHTML = p.tail.map(x => `<li><label><input type="checkbox" value="${x.id}" ${off.has(x.id) ? '' : 'checked'}><span>${to.has(x.id) && by ? `<s>${x.time}</s> <b>${to.get(x.id)}</b>` : `<b>${x.time}</b>`}</span><em>${esc(x.title)}${off.has(x.id) ? '<small>不動</small>' : ''}</em></label></li>`).join('');
+    $('.notes', dlg).innerHTML = p.notes.map(n => `<p>${esc(n)}</p>`).join(''); go.disabled = p.bad || !by || !p.move.length;
+  };
+  $$('[data-by]', dlg).forEach(b => b.onclick = () => { by = Math.max(-240, Math.min(360, by + +b.dataset.by)); draw(); });
+  $('[name=from]', dlg).onchange = e => { start = e.target.value; draw(); }; $('.shift', dlg).onchange = e => { e.target.checked ? off.delete(e.target.value) : off.add(e.target.value); draw(); }; draw();
+}
+{ let p0 = null; // 地圖會把稍微滑動的點擊當成拖曳，所以自己認：按下到放開不超過 14 像素就算點
+  $('#map').addEventListener('pointerdown', e => { p0 = e.isPrimary ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; }, true);
+  addEventListener('pointerup', e => {
+    const p = p0; p0 = null; if (!p || !trip || tab !== 'map' || view.level !== 'region' || dlg.open || document.body.matches('[data-over], .busy, .aiming, .moving') || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 14 || performance.now() - p.t > 700) return;
+    const near = $$('.sign').map(s => { const d = r => Math.hypot(Math.max(r.left - p.x, 0, p.x - r.right), Math.max(r.top - p.y, 0, p.y - r.bottom)); return [Math.min(d($('.board', s).getBoundingClientRect()), d(s.getBoundingClientRect())), s.dataset.city]; }).sort((x, y) => x[0] - y[0])[0];
+    if (near?.[0] < 22) goCity(near[1]);
+  }, true);
+}
+const redraw = day => { if (tab === 'map' && view.level !== 'region' && view.day === day) { M.setStops(stopsOf(day)); M.drawRoute(S.items(day), true); } };
 function addLegDlg() {
   openDlg(`<h2>新增一段交通</h2><div class="types">${Object.entries(MODES).map(([k, v], i) => `<label><input type="radio" name="ownMode" value="${k}" ${i ? '' : 'checked'}><span>${icon(k)}${v}</span></label>`).join('')}</div>
     <div class="fields"><label>從哪裡到哪裡<input name="title" required placeholder="例如：飯店到水族館"></label><label>怎麼去<input name="ownName" placeholder="例如：地鐵海岸線"></label></div>
     <div class="fields two"><label>哪一天${daySelect(view.day || 1)}</label><label>出發時間<input type="time" name="time" value="10:00" required></label><label>要多久<input name="ownDur"></label><label>每人花費（¥）<input name="cost" inputmode="numeric"></label></div><button type="submit" class="go">加進交通</button>`,
     async f => { await S.add('leg', { mine: true, pick: 'own', options: [], title: f.get('title'), ownMode: f.get('ownMode'), ownName: f.get('ownName'), ownDur: f.get('ownDur'), day: +f.get('day'), time: f.get('time'), cost: num(f.get('cost')) }); dlg.close(); toast('已加進交通'); });
 }
-function expenseDlg() {
-  openDlg(`<h2>記一筆花費</h2><div class="types three">${[['eat', '吃喝', 'eat'], ['fun', '玩樂購物', 'shop'], ['move', '交通', 'train']].map(([k, v, i], n) => `<label><input type="radio" name="cat" value="${k}" ${n ? '' : 'checked'}><span>${icon(i)}${v}</span></label>`).join('')}</div>
-    <div class="fields two"><label>金額<input name="amount" inputmode="decimal" required></label><label>幣別<select name="cur"><option value="JPY">日圓</option><option value="TWD">台幣</option></select></label></div>
-    <div class="fields"><label>買了什麼<input name="title" required></label><label>哪一天${daySelect(view.day || trip.days.find(d => d.date === todayStr())?.n || 1)}</label><label class="check"><input type="checkbox" name="split" checked>這是兩人一起的，平分計算</label></div><button type="submit" class="go">記下來</button>`,
-    async f => { const amount = num(f.get('amount')); if (!amount) return toast('金額要填數字'); await S.add('expense', { cat: f.get('cat'), amount, cur: f.get('cur'), title: f.get('title'), day: +f.get('day'), split: !!f.get('split') }); dlg.close(); const r = budget().rows.find(x => x.id === f.get('cat')); toast(`${r.name}累計 ${ntd(r.used)}`); });
+async function askWho(then) { // 第一次記帳先問名字；另一支手機已經填過的話，只問這支是誰的
+  if (!named() && await S.syncConfig()) await Promise.race([S.sync(), wait(5000)]);
+  if (named() && meIs()) return then();
+  if (named()) openDlg(`<h2>這支手機是誰的</h2><p>之後你加的行程和照片會標上名字，記帳也會先選好你。</p><div class="types two">${['a', 'b'].map((k, i) => `<label><input type="radio" name="me" value="${k}" ${i ? '' : 'checked'}><span>${esc(nameOf(k))}</span></label>`).join('')}</div><button type="submit" class="go">繼續</button>`, f => { meSet(f.get('me')); dlg.close(); then(); });
+  else openDlg(`<h2>先填兩個人的名字</h2><p>只要填一次，另一支手機同步後會看到一樣的名字。</p><div class="fields"><label>你的名字<input name="na" required maxlength="12"></label><label>另一個人的名字<input name="nb" required maxlength="12"></label></div><button type="submit" class="go">繼續</button>`, async f => { const [x, y] = [f.get('na').trim(), f.get('nb').trim()]; if (!x || !y) return toast('兩個名字都要填'); meSet('a'); await S.patchAll([['set_na', 'set', { v: x }], ['set_nb', 'set', { v: y }]]); then(); });
+}
+const CATS = [['eat', '吃喝', 'eat'], ['fun', '玩樂購物', 'shop'], ['move', '交通', 'train'], ['pre', '機票住宿', 'plane']];
+function expenseDlg(e = {}) {
+  const pick = (name, list, cur) => `<div class="types ${list.length === 2 ? 'two' : 'three'}">${list.map(([k, v]) => `<label><input type="radio" name="${name}" value="${k}" ${k === cur ? 'checked' : ''}><span>${esc(v)}</span></label>`).join('')}</div>`, A = ['a', nameOf('a')], B = ['b', nameOf('b')], back = e.cat === 'settle', f0 = e.id ? forOf(e) : 'both';
+  openDlg(`<h2>${back ? '還款' : e.id ? '修改花費' : '記一筆花費'}</h2>${back ? '' : `<div class="types two">${CATS.map(([k, v, i]) => `<label><input type="radio" name="cat" value="${k}" ${k === (e.cat || 'eat') ? 'checked' : ''}><span>${icon(i)}${v}</span></label>`).join('')}</div><p class="hint pre" hidden>機票住宿已經算在預算裡，這裡只用來算誰該給誰。</p>`}
+    <div class="fields two"><label>金額<input name="amount" inputmode="decimal" required value="${e.amount ?? ''}"></label><label>幣別<select name="cur"><option value="JPY">日圓</option><option value="TWD" ${e.cur === 'TWD' ? 'selected' : ''}>台幣</option></select></label></div>
+    ${back ? '' : `<div class="fields"><label>買了什麼<input name="title" required value="${esc(e.title)}"></label></div><h3>誰付的</h3>${pick('paid', [A, B], e.paid || (e.id ? '' : meIs()))}<h3>算誰的</h3>${pick('for', [['both', '兩人平分'], A, B], f0 === 'own' ? '' : f0)}`}
+    <div class="fields"><label>哪一天${daySelect(e.day || view.day || trip.days.find(d => d.date === todayStr())?.n || 1)}</label></div>${e.id ? `<div class="acts"><button type="button" data-delexp="${e.id}">刪除</button></div>` : ''}<button type="submit" class="go">${e.id ? '儲存' : '記下來'}</button>`,
+    async f => {
+      const amount = num(f.get('amount')); if (!amount) return toast('金額要填數字'); const day = +f.get('day'), cur = f.get('cur');
+      if (back) { await S.patch(e.id, 'expense', { amount, cur, day }); dlg.close(); return toast('已儲存'); }
+      if (!f.get('paid')) return toast('選一下誰付的'); if (!f.get('for')) return toast('選一下算誰的');
+      const data = { cat: f.get('cat'), amount, cur, title: f.get('title').trim(), day, paid: f.get('paid'), for: f.get('for'), split: f.get('for') === 'both' };
+      e.id ? await S.patch(e.id, 'expense', data) : await S.add('expense', data); dlg.close();
+      const n = settle().net, r = budget().rows.find(x => x.id === data.cat); toast(`${r ? `${r.name}累計 ${ntd(r.used)}。` : '記好了。'}${n ? `${nameOf(n > 0 ? 'b' : 'a')}給${nameOf(n > 0 ? 'a' : 'b')} ${ntd(Math.abs(n))}` : '互不相欠'}`, 3600);
+    });
+  if (!back) { const show = () => { $('.pre', dlg).hidden = $('[name=cat]:checked', dlg)?.value !== 'pre'; }; $$('[name=cat]', dlg).forEach(x => x.onchange = show); show(); }
+}
+function settleDlg() {
+  const n = settle().net, from = n > 0 ? 'b' : 'a', to = otherOf(from); if (!n) return toast('目前互不相欠');
+  openDlg(`<h2>${esc(nameOf(from))}還給${esc(nameOf(to))}</h2><p>記下來之後，結算會扣掉這筆。</p><div class="fields two"><label>還了多少<input name="amount" inputmode="decimal" required value="${Math.abs(n)}"></label><label>幣別<select name="cur"><option value="TWD">台幣</option><option value="JPY">日圓</option></select></label></div><button type="submit" class="go">記下還款</button>`, async f => {
+    const amount = num(f.get('amount')); if (!amount) return toast('金額要填數字');
+    await S.add('expense', { cat: 'settle', title: '還款', amount, cur: f.get('cur'), day: trip.days.findLast(d => d.date <= todayStr())?.n || 1, paid: from, for: to, split: false }); dlg.close(); toast('已記下還款');
+  });
 }
 async function gallery(id) {
-  const all = S.list('photo').filter(p => !p.stay).sort((a, b) => a.day - b.day), data = [];
-  for (const p of all) { if (!urls[p.id]) { const b = await S.blobGet(p.id); if (!b) continue; urls[p.id] = URL.createObjectURL(b); } const im = new Image(); im.src = urls[p.id]; await im.decode().catch(() => {}); data.push({ id: p.id, src: urls[p.id], msrc: urls[p.id], width: im.naturalWidth, height: im.naturalHeight, cap: p.cap, day: p.day }); }
-  const ps = new PhotoSwipe({ dataSource: data, index: Math.max(0, data.findIndex(x => x.id === id)), bgOpacity: 0.95, closeTitle: '關閉', zoomTitle: '放大', arrowPrevTitle: '上一張', arrowNextTitle: '下一張', indexIndicatorSep: ' / ' });
+  const tk = S.list('ticket').find(t => t.id === id), back = dlg.open && dlg.back, one = back && S.list('photo').find(p => p.id === id)?.item, all = tk ? tickets(tk.ref) : one ? shots(one) : S.list('photo').filter(p => !p.stay).sort((a, b) => a.day - b.day || (a.ts || 0) - (b.ts || 0)), data = []; if (dlg.open) dlg.close();
+  for (const p of all) { if (!urls[p.id]) { const b = await S.blobGet(p.id); if (!b) continue; urls[p.id] = URL.createObjectURL(b); } const im = new Image(); im.src = urls[p.id]; await im.decode().catch(() => {}); data.push({ id: p.id, src: urls[p.id], msrc: urls[p.id], width: im.naturalWidth, height: im.naturalHeight, cap: p.cap, day: p.day, by: p.by, item: p.item }); }
+  let editing = false; const ps = new PhotoSwipe({ dataSource: data, index: Math.max(0, data.findIndex(x => x.id === id)), bgOpacity: 0.95, closeTitle: '關閉', zoomTitle: '放大', arrowPrevTitle: '上一張', arrowNextTitle: '下一張', indexIndicatorSep: ' / ' });
   ps.addFilter('thumbEl', (el, d) => $(`#${tab === 'map' ? 'sheet' : 'page'} [data-photo="${d.id}"] img`) || el);
   ps.on('uiRegister', () => {
-    ps.ui.registerElement({ name: 'edit', order: 9, isButton: true, html: '編輯', onClick: () => { const cur = ps.currSlide.data.id; ps.close(); photoView(cur); } });
-    ps.ui.registerElement({ name: 'cap', order: 9, appendTo: 'root', onInit: el => ps.on('change', () => { const d = ps.currSlide.data, x = dayOf(d.day); el.textContent = `${md(x)} ${cityOf(x.city).name}${d.cap ? '，' + d.cap : ''}`; }) });
+    ps.ui.registerElement({ name: 'edit', order: 9, isButton: true, html: '編輯', onClick: () => { const cur = ps.currSlide.data.id; editing = true; ps.close(); photoView(cur); } });
+    ps.ui.registerElement({ name: 'cap', order: 9, appendTo: 'root', onInit: el => ps.on('change', () => { const d = ps.currSlide.data, x = dayOf(d.day); el.textContent = x ? `${md(x)} ${S.items().find(i => i.id === d.item)?.title || cityOf(x.city).name}${d.by ? `，${nameOf(d.by)}加的` : ''}${d.cap ? '，' + d.cap : ''}` : d.cap || ''; }) });
   });
+  if (back) ps.on('destroy', () => !editing && back()); // 看完回到剛才那個行程
   ps.init();
 }
 async function photoView(id) {
-  const p = S.list('photo').find(x => x.id === id);
-  openDlg(`<img class="hero whole" data-blob="${id}" alt="${esc(p.cap || '旅行照片')}"><div class="fields two"><label>說明<input name="cap" value="${esc(p.cap)}"></label><label>哪一天${daySelect(p.day)}</label></div>
+  const t = S.list('ticket').find(x => x.id === id), p = t || S.list('photo').find(x => x.id === id);
+  if (t) return openDlg(`<img class="hero whole" data-blob="${id}" alt="${esc(t.cap || '票券')}"><div class="fields"><label>說明<input name="cap" value="${esc(t.cap)}" placeholder="例如：訂位代號、取車憑證"></label></div><div class="acts"><button type="button" data-act="share" data-id="${id}">存到手機或分享</button><button type="button" data-act="delphoto" data-id="${id}">刪除</button></div><button type="submit" class="go">儲存</button>`, async f => { await S.patch(id, 'ticket', { cap: f.get('cap') }); dlg.close(); });
+  openDlg(`<img class="hero whole" data-blob="${id}" alt="${esc(p.cap || '旅行照片')}"><div class="fields two"><label>說明<input name="cap" value="${esc(p.cap)}"></label><label>哪一天${daySelect(p.day)}</label></div><div class="fields"><label>哪個行程<select name="item"><option value="">不指定</option>${trip.days.map(d => `<optgroup label="${md(d)}">${S.items(d.n).filter(x => x.kind === 'stop').map(x => `<option value="${x.id}" ${x.id === p.item ? 'selected' : ''}>${esc(x.time)} ${esc(x.title)}</option>`).join('')}</optgroup>`).join('')}</select></label></div>
     <div class="acts"><button type="button" data-act="share" data-id="${id}">存到手機或分享</button><button type="button" data-act="delphoto" data-id="${id}">刪除</button></div><button type="submit" class="go">儲存</button>`,
-    async f => { await S.patch(id, 'photo', { cap: f.get('cap'), day: +f.get('day') }); dlg.close(); });
+    async f => { await S.patch(id, 'photo', { cap: f.get('cap'), item: f.get('item') || '', day: S.items().find(x => x.id === f.get('item'))?.day || +f.get('day') }); dlg.close(); });
 }
 /* ---- 說明：教學與放到 iPhone 桌面 ---- */
 const ua = navigator.userAgent, isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -389,18 +490,18 @@ async function settingsDlg() {
 }
 
 /* ---- 照片 ---- */
-async function shrink(file) {
+async function shrink(file, max = 1600, quality = 0.82) {
   let bmp; try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { bmp = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('這個檔案不是能開啟的照片')); i.src = URL.createObjectURL(file); }); }
-  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
   c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-  return new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.82));
+  return new Promise(ok => c.toBlob(ok, 'image/jpeg', quality));
 }
 document.addEventListener('change', async e => {
   if (e.target.dataset.todo) { const id = e.target.dataset.todo; await S.patch(id, 'todo', { done: true }); return toast('完成了一件'); }
   if (e.target.type !== 'file') return;
-  const files = [...e.target.files], { day, stay } = e.target.dataset, old = stay ? S.list('photo').filter(p => p.stay === stay) : []; let n = 0;
-  for (const f of files) { toast(`正在加入 ${++n} / ${files.length}`, 60000); try { await S.addPhoto(await shrink(f), { day: +day, ...(stay && { stay }), cap: '', ts: f.lastModified }); } catch (err) { toast(err.message); return; } }
-  if (n) { for (const p of old) await S.removePhoto(p.id); toast(`已加入 ${n} 張照片`); }
+  const files = [...e.target.files], { day, stay, ref, item } = e.target.dataset, old = stay ? S.list('photo').filter(p => p.stay === stay) : []; let n = 0;
+  for (const f of files) { toast(`正在加入 ${++n} / ${files.length}`, 60000); try { if (ref) await S.addPhoto(await shrink(f, 2200, 0.9), { ref, cap: '', ts: f.lastModified }, 'ticket'); else await S.addPhoto(await shrink(f), { day: +day, ...(stay && { stay }), ...(item && { item }), cap: '', ts: f.lastModified }); } catch (err) { toast(err.message); return; } }
+  if (n) { for (const p of old) await S.removePhoto(p.id); toast(ref ? `已放進 ${n} 張票券` : `已加入 ${n} 張照片`); const strip = ref && dlg.open && $('.tickets', dlg); if (strip) { strip.outerHTML = ticketStrip(ref); fillBlobs(dlg); } const d2 = item && dlg.open && $('.duo', dlg); if (d2) { d2.outerHTML = duo(item); fillBlobs(dlg); } }
 });
 
 /* ---- 點擊 ---- */
@@ -413,14 +514,17 @@ document.addEventListener('click', async e => {
   if (d.photo) return gallery(d.photo);
   if (d.fly || d.flystop) { const ll = d.fly ? spot(d.fly).ll : llOf(S.items().find(x => x.id === d.flystop)); if (dlg.open) dlg.close(); if (tab !== 'map') setTab('map'); setSnap('peek'); syncPad(); if (d.fly) { view = { level: 'day', city: spot(d.fly).city, day: spot(d.fly).day, wide: true, whole: true }; hud(); renderSheet(); M.setStops([{ id: '', title: spot(d.fly).name, ll }]); } return M.toPlace(ll); }
   if (d.addfood) { const f = spot(d.addfood); return stopDlg({ day: f.day, time: '18:00', type: 'eat', title: f.name, place: f.id, src: 'ai' }); }
-  if (d.delexp) { await S.patch(d.delexp, 'expense', { deleted: true }); return toast('已刪除'); }
+  if (d.delexp) { await S.patch(d.delexp, 'expense', { deleted: true }); if (dlg.open) dlg.close(); return toast('已刪除'); }
+  if (d.exp) return askWho(() => expenseDlg(S.list('expense').find(x => x.id === d.exp)));
   switch (d.act) {
     // 選擇器固定放在畫面外層，挑照片期間畫面重畫也不會把它換掉
-    case 'pick': { const i = $('#picker'); i.value = ''; i.dataset.day = d.day; i.dataset.stay = d.stay || ''; i.multiple = !d.stay; return i.click(); }
+    case 'pick': { const i = $('#picker'); i.value = ''; i.dataset.day = d.day; i.dataset.stay = d.stay || ''; i.dataset.ref = d.ref || ''; i.dataset.item = d.item || ''; i.multiple = !d.stay; return i.click(); }
     case 'insert': return tour?.practice ? tour.practice(d) : stopDlg({ day: +d.day, time: d.time });
+    case 'compare': return compareDlg(d.id);
+    case 'shift': return shiftDlg(d.day ? +d.day : S.items().find(x => x.id === d.id).day, d.id);
     case 'edit': return stopDlg(S.items().find(x => x.id === d.id));
     case 'del': { const it = S.items().find(x => x.id === d.id); await S.patch(d.id, it.kind, { deleted: true }); dlg.close(); if (view.day) { M.setStops(stopsOf(view.day)); M.drawRoute(S.items(view.day), false); } return toast(`已刪除「${it.title}」`); }
-    case 'delphoto': await S.removePhoto(d.id); dlg.close(); return toast('已刪除照片');
+    case 'delphoto': await S.removePhoto(d.id); dlg.close(); return toast('已刪除');
     case 'share': { const f = new File([await S.blobGet(d.id)], 'trip.jpg', { type: 'image/jpeg' }); if (navigator.canShare?.({ files: [f] })) return navigator.share({ files: [f] }).catch(() => {}); const a = document.createElement('a'); a.href = urls[d.id]; a.download = 'trip.jpg'; return a.click(); }
     case 'fly': return goCity(pickCity.id);
     case 'over': return over(true);
@@ -431,7 +535,8 @@ document.addEventListener('click', async e => {
     case 'todo': return $('.alerts').scrollIntoView({ behavior: 'smooth' });
     case 'budget': return setTab('budget');
     case 'cap': { const i = $(`[data-form=caps] [name=${d.id}]`); if (i) i.closest('details').open = true; i?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return i?.focus({ preventScroll: true }); }
-    case 'expense': return expenseDlg();
+    case 'expense': return askWho(() => expenseDlg());
+    case 'settle': return askWho(settleDlg);
     case 'addleg': return addLegDlg();
     case 'copysql': await navigator.clipboard.writeText(await (await fetch('supabase.sql')).text()); return toast('已複製 SQL');
     case 'syncnow': await S.sync(); return toast(S.syncState.msg);
@@ -441,7 +546,8 @@ document.addEventListener('click', async e => {
 document.addEventListener('submit', async e => {
   if (e.target.dataset.form !== 'caps') return; e.preventDefault(); const f = new FormData(e.target);
   for (const k of ['rate', 'eat', 'fun']) await S.patch('set_' + k, 'set', { v: num(f.get(k)) });
-  toast('已儲存設定');
+  if (f.has('na')) { for (const k of ['na', 'nb']) if (f.get(k).trim()) await S.patch('set_' + k, 'set', { v: f.get(k).trim() }); meSet(f.get('me')); refresh(); }
+  document.activeElement?.blur(); renderPage(true); toast('已儲存設定');
 });
 $('#back').onclick = () => goRegion(); $('#help').onclick = helpDlg; $('#gear').onclick = settingsDlg;
 $('#whole').onclick = () => view.whole ? goCity(view.city, view.day) : goDay(view.day, view.wide || false);
@@ -481,7 +587,7 @@ async function startTour(manual) {
   await goRegion(); place();
   await step('這是我們的旅行地圖。點「高知」，直接飛進城市看看。', () => $('.sign[data-city=kochi] .board'), { do: 'city' }); if (!tour) return;
   target = null; $('p', card).textContent = '降落中'; $('.next', card).hidden = true; await wait(3400); if (!tour) return;
-  await step('線的樣子就是交通方式，數字是當天去的順序。白底數字是我們自己找的，黑底是 Claude 找的。', null, { demo: `<ul class="legend">${['train', 'car', 'ferry', 'bus', 'walk'].map(m => `<li><i class="${m}"></i>${MODES[m]}</li>`).join('')}</ul>` }); if (!tour) return;
+  await step('線的樣子就是交通方式，數字是當天去的順序。深色數字是我們自己找的，淺色是 Claude 找的。', null, { demo: `<ul class="legend">${['train', 'car', 'ferry', 'bus', 'walk'].map(m => `<li><i class="${m}"></i>${MODES[m]}</li>`).join('')}</ul>` }); if (!tour) return;
   const gap = () => $('#sheet .gap button span'); setSnap('full'); syncPad(); await wait(350); $('#sheet-body').scrollTop = 0; await wait(50);
   const got = new Promise(ok => { tour.practice = d => { tour.practice = null; box.hidden = true; dispatchEvent(new CustomEvent('tour', { detail: 'insert' })); stopDlg({ day: +d.day, time: d.time, type: 'eat', title: '一起吃霜淇淋', cost: 450, note: '', practice: ok }); dlg.addEventListener('close', () => setTimeout(ok, 0, null), { once: true }); }; });
   await step('想加行程，就點兩站中間的「＋」。先試一筆，這是練習，不會存下來。', gap, { do: 'insert' }); if (!tour) return;
@@ -493,13 +599,13 @@ async function startTour(manual) {
     li.remove(); if (!tour) return;
   }
   await step('再來看錢。點「預算」。', () => $('#tabs [data-tab=budget]'), { do: 'tab:budget' }); if (!tour) return;
-  $('[data-g=move]').scrollIntoView({ block: 'center' }); await step('每一條都是一段路，紅點越靠近終點，代表預算用得越多。超過時整條線都會變紅。', () => $('[data-g=move]')); if (!tour) return;
+  $('[data-g=move]').scrollIntoView({ block: 'center' }); await step('每一類花了多少看這裡，斜線後面是預算。超過時數字會變紅。', () => $('[data-g=move]')); if (!tour) return;
   if (made?.cost) { // 示範這筆花費怎麼推動進度
-    const g = $('[data-g=eat]'), add = made.cost * rate(), cur = budget().rows[3].used; g.scrollIntoView({ block: 'center' }); g.classList.add('demo-run'); $('number-flow', g).update(Math.round(cur + add)); $('.track i', g).style.width = '18%'; $('.track u', g).style.left = '18%';
-    await step(`像剛才那筆 ${yen(made.cost)}，換成台幣約 ${ntd(add)}，就會讓「吃喝」往前走。`, () => $('[data-g=eat]')); renderPage(); if (!tour) return;
+    const g = $('[data-g=eat]'), add = made.cost * rate(), cur = budget().rows[3].used; g.scrollIntoView({ block: 'center' }); g.classList.add('demo-run'); $('number-flow', g).update(Math.round(cur + add));
+    await step(`像剛才那筆 ${yen(made.cost)}，換成台幣約 ${ntd(add)}，會加進「吃喝」。`, () => $('[data-g=eat]')); renderPage(); if (!tour) return;
   }
   $('#page [data-act=expense]').scrollIntoView({ block: 'center' });
-  await step('買東西時點這裡記一筆，兩人平分會自動算好。', () => $('#page [data-act=expense]')); if (!tour) return;
+  await step('買東西時點這裡記一筆，誰該給誰會自動算好。', () => $('#page [data-act=expense]')); if (!tour) return;
   setTab('map'); setSnap('half'); await step('忘記怎麼用，或想放到手機桌面，都點這個問號。', () => $('#help'), { label: '開始用' }); if (tour) party(); finish(); if (isIOS && !installed()) installDlg();
 }
 
@@ -511,7 +617,9 @@ async function enter(t) {
   const today = trip.days.find(d => d.date === todayStr()); if (today && view.level === 'region' && tab === 'map' && !tour) goCity(today.city, today.n);
   setInterval(() => document.visibilityState === 'visible' && W.load(t.days, refresh), 36e5);
   S.sync(); setInterval(() => document.visibilityState === 'visible' && S.sync(), 45000);
-  let seen; try { seen = localStorage.getItem('tour'); } catch { seen = 'done'; } if (!seen) startTour();
+  S.setWho(meIs()); let seen; try { seen = localStorage.getItem('tour'); } catch { seen = 'done'; }
+  if (!meIs() && named()) await new Promise(ok => { askWho(ok); dlg.addEventListener('close', () => setTimeout(ok, 60), { once: true }); });
+  if (!seen) startTour();
 }
 addEventListener('keydown', e => { if (e.key === 'Escape' && !dlg.open && !tour && !$('.pswp') && tab === 'map' && (view.level !== 'region' || document.body.hasAttribute('data-over'))) goRegion(); });
 setInterval(() => trip && tab === 'map' && document.visibilityState === 'visible' && !dlg.open && renderSheet(), 6e4); // 讓「下一步」跟著時間走
@@ -521,7 +629,7 @@ dlg.addEventListener('close', () => setTimeout(() => { if (trip && !dlg.open) { 
 // 等鍵盤收完、畫面高度穩定再讓地圖起飛
 const settled = async () => { scrollTo(0, 0); let h = -1, same = 0; for (let i = 0; i < 14 && same < 3; i++) { const v = (visualViewport?.height || innerHeight) + innerHeight; same = v === h ? same + 1 : 0; h = v; await wait(80); } scrollTo(0, 0); };
 navigator.serviceWorker?.register('sw.js'); Snow.start(pref('snow')); Snow.clouds();
-const mapReady = M.initMap({ onLost: () => tab === 'map' && !document.body.hasAttribute('data-over') && goRegion(), onZoomOut: () => tab === 'map' && view.level !== 'region' && goRegion(), onZoomIn: id => tab === 'map' && view.level === 'region' && !document.body.hasAttribute('data-over') && goCity(id), onAlt: (leg, opt) => legDlg(leg, opt), onCity: id => goCity(id), onStop: id => id && stopView(id) }).then(d => { $('#cloud').textContent = d ? `NASA 衛星雲圖，${+d.slice(5, 7)}/${+d.slice(8)} 拍攝` : ''; });
+const mapReady = M.initMap({ onLost: () => tab === 'map' && !document.body.hasAttribute('data-over') && goRegion(), onZoomOut: () => tab === 'map' && view.level !== 'region' && goRegion(), onZoomIn: id => tab === 'map' && view.level === 'region' && !document.body.hasAttribute('data-over') && goCity(id), onAlt: (leg, opt) => legDlg(leg, opt), onCity: id => view.level === 'region' && goCity(id), onStop: id => id && stopView(id) }).then(d => { $('#cloud').textContent = d ? `NASA 衛星雲圖，${+d.slice(5, 7)}/${+d.slice(8)} 拍攝` : ''; });
 mapReady.then(() => pref('relief') || M.setRelief(false));
 const saved = await S.resume();
 if (saved) enter(saved);

@@ -72,7 +72,9 @@ async function writeRow(id, kind, data) {
 export async function patch(id, kind, change) {
   await writeRow(id, kind, { ...(rows.get(id)?.data || {}), ...change }); emit(); sync();
 }
-export async function add(kind, data) { const id = newId(kind); await patch(id, kind, data); return id; }
+export async function patchAll(list) { for (const [id, kind, change] of list) await writeRow(id, kind, { ...(rows.get(id)?.data || {}), ...change }); emit(); sync(); }
+let who = null; export const setWho = k => { who = k; }; // 新增時記下是哪個人加的
+export async function add(kind, data) { const id = newId(kind); await patch(id, kind, { ...data, ...(who && { by: who }) }); return id; }
 
 const minutes = t => { const m = /(\d{1,2}):(\d\d)$/.exec(t || ''); return t?.includes('/') ? -1 : m ? m[1] * 60 + +m[2] : 1440; };
 export function items(day) {
@@ -82,15 +84,15 @@ export function items(day) {
 }
 export const list = kind => [...rows].filter(([, r]) => r.kind === kind && !r.data.deleted).map(([id, r]) => ({ id, ...r.data }));
 
-export async function addPhoto(blob, data) {
-  const id = newId('photo');
+export async function addPhoto(blob, data, kind = 'photo') {
+  const id = newId(kind);
   await tx('blobs', 'readwrite', s => s.put(blob, id));
-  await writeRow('blob:' + id, 'blob', {}); await writeRow(id, 'photo', data);
+  await writeRow('blob:' + id, 'blob', {}); await writeRow(id, kind, { ...data, ...(who && { by: who }) });
   emit(); sync();
 }
 export async function removePhoto(id) {
   await tx('blobs', 'readwrite', s => s.delete(id));
-  await writeRow('blob:' + id, 'blob', { deleted: true }); await patch(id, 'photo', { deleted: true });
+  await writeRow('blob:' + id, 'blob', { deleted: true }); await patch(id, rows.get(id)?.kind || 'photo', { deleted: true });
 }
 
 /* ---- 同步 ---- */
@@ -153,7 +155,7 @@ async function pullAll() {
   }
   if (changed) emit();
   let fetched = 0;
-  for (const p of list('photo')) {
+  for (const p of [...list('ticket'), ...list('photo')]) {
     if (await blobGet(p.id)) continue;
     const s = await rpc('trip_get', { p_id: 'blob:' + p.id });
     if (!s) continue;
