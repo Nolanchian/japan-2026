@@ -1,0 +1,524 @@
+import * as P from './place.js';
+import * as M from './map.js';
+import * as S from './store.js';
+import * as W from './weather.js';
+import * as Snow from './snow.js';
+import PhotoSwipe from './vendor/photoswipe.esm.min.js';
+import confetti from './vendor/confetti.js';
+import './vendor/number-flow.js';
+
+const $ = (q, el = document) => el.querySelector(q), $$ = (q, el = document) => [...el.querySelectorAll(q)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const yen = n => '¥' + Math.round(n).toLocaleString(), ntd = n => 'NT$' + Math.round(n).toLocaleString();
+const mapsLink = q => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
+const MODES = { train: '電車', bus: '巴士', car: '開車', ferry: '渡輪', walk: '走路', plane: '飛機' };
+const TYPES = { eat: '吃', see: '逛景點', shop: '購物', spa: '泡湯', rest: '休息', etc: '其他' };
+const ICON = {
+  eat: '<path d="M7 3v7a2 2 0 0 0 4 0V3M9 12v9M17 3c-2 1-3 4-3 7h3v11"/>', see: '<path d="M3 20h18M5 20V9l7-5 7 5v11M9 20v-6h6v6"/>',
+  shop: '<path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2"/>', spa: '<path d="M4 14a8 5 0 0 0 16 0M8 10c-2-2 1-3 0-6M12 10c-2-2 1-3 0-6M16 10c-2-2 1-3 0-6"/>',
+  rest: '<path d="M3 18v-9M3 14h18v4M21 14v-1a3 3 0 0 0-3-3H9v4"/>', etc: '<path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2"/>',
+  train: '<rect x="6" y="3" width="12" height="14" rx="3"/><path d="M6 11h12M9 21l1.500-4M15 21l-1.500-4M9 14h.01M15 14h.01"/>', bus: '<rect x="4" y="5" width="16" height="12" rx="2"/><path d="M4 12h16M8 17v2M16 17v2"/>',
+  car: '<path d="M4 16v-4l2-5h12l2 5v4zM4 12h16M7 16v2M17 16v2"/>', ferry: '<path d="M4 14h16l-2 5H6zM7 14V9h10v5M12 9V5M3 21c2 0 2-1 4-1s2 1 5 1 3-1 5-1 2 1 4 1"/>',
+  walk: '<circle cx="13" cy="4" r="1.500"/><path d="M9 21l3-7-2-3 2-4 3 3 3 1M12 14l3 7"/>', plane: '<path d="M21 4L3 11l6 3 3 6 9-16zM9 14l5-4"/>',
+};
+const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
+
+let trip, view = { level: 'region', city: null, day: null }, tab = 'map', snap = 'half', cloudText = '', urls = {}, tour = null;
+const dayOf = n => trip.days.find(d => d.n === n), cityOf = id => trip.cities.find(c => c.id === id);
+const md = d => d.date.slice(5).replace('-', '/').replace(/^0/, '').replace('/0', '/');
+const spot = id => trip.places[id] || trip.stays.find(s => s.id === id) || trip.foods.find(f => f.id === id);
+const llOf = it => it.ll || spot(it.place)?.ll;
+const typeOf = it => it.type || (/^f/.test(it.place || '') ? 'eat' : /^s\d/.test(it.place || '') ? 'rest' : ['arima', 'dogo'].includes(it.place) && !/散步/.test(it.title) ? 'spa' : ['kuromon', 'hirome', 'sunday'].includes(it.place) ? 'eat' : ['shinsai'].includes(it.place) ? 'shop' : ['nissan', 'kcz'].includes(it.place) ? 'etc' : /晚餐|午餐|早餐|蕎麥/.test(it.title) ? 'eat' : 'see');
+const srcOf = it => it.kind === 'leg' ? (it.pick === 'own' || it.mine ? 'me' : it.src || 'ai') : it.src || (it.mine ? 'me' : 'ai');
+const tag = s => `<i class="src ${s}">${s === 'me' ? '自己找的' : 'Claude 找的'}</i>`;
+const chosen = it => it.pick === 'own' ? { name: it.ownName || '自訂方式', mode: it.ownMode || 'train', dur: it.ownDur || '', cost: null } : it.options.find(o => o.id === it.pick) || it.options.find(o => o.rec) || it.options[0];
+const legCost = it => it.cost != null && it.cost !== '' ? +it.cost : chosen(it)?.cost;
+const rate = () => +(S.list('set').find(x => x.id === 'set_rate')?.v || trip.budget.rate);
+const stopsOf = n => S.items(n).filter(x => x.kind === 'stop' && llOf(x)).map(x => ({ id: x.id, title: x.title, ll: llOf(x), me: srcOf(x) === 'me' }));
+
+/* ---- 現在與下一步 ---- */
+const fake = new URLSearchParams(location.search).get('now'), t00 = Date.now(), clock = () => fake ? Date.parse(fake) + Date.now() - t00 : Date.now(); // ?now=2027-01-03T10:00+09:00 可預覽當天畫面
+const todayStr = () => new Date(clock()).toLocaleDateString('sv', { timeZone: 'Asia/Tokyo' });
+const whenOf = it => { const m = /^(\d+)\/(\d+) (.+)/.exec(it.time); return Date.parse(m ? `${trip.days[0].date.slice(0, 4)}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}T${m[3]}+08:00` : `${dayOf(it.day).date}T${it.time.padStart(5, '0')}${it.id === 'l1' ? '+08:00' : '+09:00'}`); };
+const nextItem = () => S.items().filter(x => whenOf(x) > clock()).sort((x, y) => whenOf(x) - whenOf(y))[0];
+const until = ms => { const m = Math.max(1, Math.round(ms / 6e4)), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60); return d ? `${d} 天${h ? ` ${h} 小時` : ''}後` : h ? `${h} 小時${m % 60 ? ` ${m % 60} 分` : ''}後` : `${m} 分鐘後`; };
+const goTo = it => it.nav || (it.kind === 'stop' ? 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(it.ll ? [it.ll[1], it.ll[0]].join(',') : spot(it.place)?.ja || it.q || it.title) : '');
+function nextCard() {
+  const it = nextItem(); if (!it) return '<section class="next"><p>旅程結束了</p><h2>歡迎回家</h2></section>';
+  const o = it.kind === 'leg' ? chosen(it) : null, nav = goTo(it);
+  return `<section class="next"><p>下一步，${until(whenOf(it) - clock())}</p><h2>${esc(it.title)}</h2><p>${it.time.includes('/') ? '' : md(dayOf(it.day)) + ' '}${esc(it.time)}${o ? `，${esc(o.name)}` : ''}</p><div class="cta">${nav ? `<a class="in" href="${nav}" target="_blank" rel="noopener">導航</a>` : ''}<button type="button" data-${it.kind === 'leg' ? 'leg' : 'stop'}="${it.id}">看細節</button></div></section>`;
+}
+const todos = () => { const n = trip.days.find(d => d.date >= todayStr())?.n || 9, before = clock() < whenOf(trip.items[0]); return trip.alerts.map((x, i) => ({ ...x, id: 'todo_' + i })).filter(x => (before || (x.day >= n && x.day <= n + 1)) && !S.list('todo').find(r => r.id === x.id)?.done); };
+
+/* ---- 預算（每人，新台幣） ---- */
+function budget() {
+  const b = trip.budget, r = rate(), all = S.items(), ex = S.list('expense'), set = id => { const v = S.list('set').find(x => x.id === 'set_' + id)?.v; return v ? +v : null; };
+  const byDay = Object.fromEntries(trip.days.map(d => [d.n, 0])), sum = { move: 0, eat: 0, fun: 0 }; let unknown = 0;
+  for (const it of all) {
+    let v = it.kind === 'leg' ? legCost(it) : it.cost;
+    if (it.kind === 'leg' && chosen(it)?.mode !== 'plane' && (v == null || v === '')) unknown++;
+    v = (+v || 0) * r; if (!v) continue;
+    sum[it.kind === 'leg' ? 'move' : typeOf(it) === 'eat' ? 'eat' : 'fun'] += v; byDay[it.day] += v;
+  }
+  for (const e of ex) { const v = e.cur === 'TWD' ? +e.amount : e.amount * r, each = e.split ? v / 2 : v; sum[e.cat] += each; byDay[e.day] += each; }
+  return { r, byDay, unknown, rows: [
+    { id: 'flight', name: '機票', used: b.flight / 2, cap: b.flight / 2, paid: true },
+    { id: 'stay', name: '住宿', used: b.stay / 2, cap: b.stay / 2, paid: true },
+    { id: 'move', name: '交通', used: sum.move + b.car / 2, cap: b.transport / 2 },
+    { id: 'eat', name: '吃喝', used: sum.eat, cap: set('eat') },
+    { id: 'fun', name: '玩樂購物', used: sum.fun, cap: set('fun') } ] };
+}
+/* 數字滾動與進度條：從上次的值動到新的值 */
+const lastNum = {}, roll = (id, v) => `<number-flow data-roll="${id}" data-v="${Math.round(v)}">${ntd(v)}</number-flow>`;
+function animate(root) {
+  for (const el of $$('[data-roll]', root)) { const k = el.dataset.roll, v = +el.dataset.v, from = lastNum[k] ?? 0; el.locales = 'en-US'; el.numberPrefix = 'NT$'; el.update(from); requestAnimationFrame(() => el.update(v)); lastNum[k] = v; }
+  for (const el of $$('.track', root)) { const k = 'bar' + el.closest('.gauge').dataset.g, p = el.dataset.p, from = lastNum[k] ?? 0, set = x => { $('i', el).style.width = x + '%'; $('u', el).style.left = x + '%'; }; set(from); void el.offsetWidth; requestAnimationFrame(() => set(p)); lastNum[k] = p; }
+}
+const party = () => confetti({ particleCount: 70, spread: 80, startVelocity: 34, origin: { y: 0.72 }, colors: ['#f1f5f7', '#bfe0ec', '#f27a62'], disableForReducedMotion: true, zIndex: 70 });
+const gauge = x => {
+  const p = x.cap ? Math.min(100, x.used / x.cap * 100) : 0, over = x.cap && x.used > x.cap + 1;
+  const left = x.paid ? '已付清' : !x.cap ? '還沒設預算' : over ? `超出 ${ntd(x.used - x.cap)}` : `還剩 ${ntd(x.cap - x.used)}`;
+  return `<div class="gauge ${over ? 'over' : ''} ${x.paid ? 'paid' : ''} ${x.cap ? '' : 'nocap'}" data-g="${x.id}"><div class="gh"><b>${x.name}</b><span>${left}</span></div>
+    <div class="track" data-p="${p}" role="img" aria-label="${x.name}已用 ${ntd(x.used)}${x.cap ? '，預算 ' + ntd(x.cap) : ''}"><i style="width:${p}%"></i><u style="left:${p}%"></u></div>
+    <div class="gf"><span>${roll(x.id, x.used)}</span>${x.cap ? `<span>${ntd(x.cap)}</span>` : `<button type="button" data-act="cap" data-id="${x.id}">設定預算</button>`}</div></div>`;
+};
+
+/* ---- 天氣 ---- */
+const sky = k => `<img class="wi" src="vendor/weather/${k}.svg" alt="">`;
+const chipWx = d => { const w = W.at(d.city, d.date); return w ? `<span class="wx" title="${w.word}">${sky(w.kind)}${w.max}°</span>` : ''; };
+function wxDay(d) {
+  const w = W.at(d.city, d.date); if (!w) return ''; const tips = W.advice(d);
+  const line = `${sky(w.kind)}<b>${w.min}° 到 ${w.max}°</b><span>${w.word}，降雨 ${w.pop ?? 0}%</span>`;
+  return tips.length ? `<details class="wxday"><summary>${line}<u>注意</u></summary><ul>${tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul></details>` : `<div class="wxday"><div>${line}</div></div>`;
+}
+const wxNote = () => W.updated() ? `<p class="hint">天氣預報：<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>，${W.updated()} 更新。越後面的日子越不準，會自動更新。</p>` : '';
+const pref = k => { try { return localStorage.getItem(k) !== 'off'; } catch { return true; } };
+
+/* ---- 地圖底頁 ---- */
+const dayChips = days => `<div class="days">${days.map(d => `<button type="button" data-day="${d.n}" ${view.day === d.n ? 'aria-current="date"' : ''}><b>${md(d)}</b><span>週${d.wd}</span>${chipWx(d)}</button>`).join('')}</div>`;
+const legRow = (it, cls = '') => { const o = chosen(it), c = legCost(it); return `<li class="leg ${o?.mode}${typeof cls === 'string' ? cls : ''}"><time>${timeTag(it.time)}</time><button type="button" data-leg="${it.id}">${icon(o?.mode || 'train')}<span><b>${esc(it.title)}</b><em>${esc([o?.name, o?.dur].filter(Boolean).join('，'))}</em>${srcOf(it) === 'me' ? tag('me') : ''}</span><strong>${c != null ? yen(c) : ''}<small>${it.pick ? '已選' : it.options.length > 1 ? '建議' : ''}</small></strong></button></li>`; };
+const srcKey = list => { const me = list.filter(x => srcOf(x) === 'me').length; return `<p class="srckey"><span class="me">自己找的 ${me}</span><span class="ai">Claude 找的 ${list.length - me}</span></p>`; };
+function timeline(n) {
+  const list = S.items(n), nx = nextItem()?.id, live = dayOf(n).date === todayStr(); let html = '';
+  const st = it => live && whenOf(it) < clock() ? ' past' : it.id === nx ? ' nx' : '';
+  list.forEach((it, i) => {
+    if (i) html += `<li class="gap"><button type="button" data-act="insert" data-day="${n}" data-time="${between(list[i - 1].time, it.time)}" aria-label="在這裡插入行程"><span>＋</span></button></li>`;
+    if (it.kind === 'leg') {
+      html += legRow(it, st(it));
+    } else {
+      const p = spot(it.place);
+      html += `<li class="stopr ${srcOf(it)}${st(it)}"><time>${esc(it.time)}</time><button type="button" data-stop="${it.id}"><span><b>${esc(it.title)}</b>${it.note ? `<em>${esc(it.note)}</em>` : ''}${it.cost ? `<em>每人 ${yen(it.cost)}</em>` : ''}${srcOf(it) === 'me' ? tag('me') : ''}</span>${p?.img ? `<img src="${p.img.u}" alt="" loading="lazy" crossorigin="anonymous">` : `<span class="ti">${icon(typeOf(it))}</span>`}</button></li>`;
+    }
+  });
+  return `${srcKey(list)}<ol class="line">${html}</ol><button type="button" class="addbtn" data-act="insert" data-day="${n}" data-time="${list.length ? between(list.at(-1).time, '23:00') : '10:00'}">新增行程</button>`;
+}
+const timeTag = t => esc(t).replace(/^(\S+\/\S+) /, '<small>$1</small>');
+const toMin = t => { const m = /(\d{1,2}):(\d\d)$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : 600; };
+const toTime = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const between = (a, b) => { const x = /\//.test(a) ? 0 : toMin(a), y = Math.max(toMin(b), x + 30); return toTime(Math.min(1410, Math.round((x + y) / 60) * 30)); };
+
+function photoStrip(n) {
+  const ph = S.list('photo').filter(p => p.day === n);
+  return `<div class="strip">${ph.map(p => `<button type="button" data-photo="${p.id}"><img data-blob="${p.id}" alt="${esc(p.cap || '旅行照片')}"></button>`).join('')}<button type="button" class="addphoto" data-act="pick" data-day="${n}">加照片</button></div>`;
+}
+function renderSheet() {
+  const el = $('#sheet-body'), top = el.scrollTop;
+  if (view.level === 'region') {
+    const l = todos(), today = todayStr();
+    el.innerHTML = `${nextCard()}
+      ${l.length ? `<h3>先處理</h3><ul class="todos">${l.map(x => `<li><input type="checkbox" data-todo="${x.id}" aria-label="完成：${esc(x.t)}"><details><summary>${esc(x.t)}</summary><p>${esc(x.b)}</p></details></li>`).join('')}</ul>` : ''}
+      <h3>每天</h3><ol class="dlist">${trip.days.map(d => { const w = W.at(d.city, d.date); return `<li><button type="button" data-day="${d.n}" ${d.date === today ? 'aria-current="date"' : ''}><time>${md(d)}</time><b>${esc(d.title)}</b>${w ? `<span>${sky(w.kind)}${w.max}°</span>` : ''}</button></li>`; }).join('')}</ol>`;
+  } else {
+    const d = dayOf(view.day), c = cityOf(view.city);
+    el.innerHTML = `${dayChips(view.wide ? trip.days : trip.days.filter(x => c.days.includes(x.n)))}<header><h2>${esc(d.title)}</h2></header>${wxDay(d)}${timeline(view.day)}${photoStrip(view.day)}`;
+    Snow.setLevel(W.snowLevel(view.city, d.date));
+  }
+  el.scrollTop = top; fillBlobs(el); animate(el); $$('.days [aria-current]', el).forEach(x => { const p = x.parentElement; p.scrollLeft = x.offsetLeft - p.offsetLeft - (p.clientWidth - x.offsetWidth) / 2; });
+}
+async function fillBlobs(root) {
+  for (const img of $$('img[data-blob]', root)) {
+    const id = img.dataset.blob;
+    if (!urls[id]) { const b = await S.blobGet(id); if (b) urls[id] = URL.createObjectURL(b); }
+    if (urls[id]) img.src = urls[id];
+  }
+}
+function setSnap(s) { snap = s; document.body.dataset.snap = s; }
+const heightOf = { peek: () => 236, half: () => innerHeight * 0.52, full: () => innerHeight * 0.9 };
+const syncPad = () => M.setPad(innerWidth >= 900 ? 0 : view.level === 'region' ? innerHeight - $('#hero .when').getBoundingClientRect().top : heightOf[snap]() + 64);
+let pickCity = null;
+function hero(step) {
+  const l = trip.cities; pickCity ??= l.find(c => c.id === trip.days.find(d => d.date === todayStr())?.city) || l[0];
+  if (step) pickCity = l[(l.indexOf(pickCity) + step + l.length) % l.length];
+  const c = pickCity, days = trip.days.filter(d => c.days.includes(d.n)), left = Math.ceil((whenOf(trip.items[1]) - clock()) / 864e5);
+  $('#hero').innerHTML = `<p class="when">${c.nights}${left > 0 ? `，還有 ${left} 天出發` : ''}</p><h1>${c.name}</h1><div class="hd">${days.map(d => { const w = W.at(d.city, d.date); return `<span class="${w ? '' : 'nowx'}"><b>${md(d)}</b>${w ? sky(w.kind) + `<i>${w.min}° 到 ${w.max}°，${w.word}</i>` : `<i>${esc(d.title)}</i>`}</span>`; }).join('')}</div>
+    <div class="cta"><button type="button" class="in" data-act="fly">飛進${c.name}</button><button type="button" class="ov" data-act="over">下一步</button></div>
+    <div class="nav"><button type="button" data-act="prev" aria-label="上一個城市"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button type="button" data-act="next" aria-label="下一個城市"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>`;
+  $('#hero').classList.add('ready'); M.point(c.id);
+}
+const over = v => { if (v) hush(); document.body.toggleAttribute('data-over', v); if (v) hud(); if (v) { setSnap('full'); renderSheet(); $('#sheet-body').scrollTop = 0; } };
+function hud() {
+  $('#back').hidden = view.level === 'region' && !document.body.hasAttribute('data-over'); $('#whole').hidden = view.level === 'region';
+  $('#whole').textContent = view.whole ? '看城市' : '看當天全程'; $('#hud').hidden = tab !== 'map';
+}
+/* ---- 過場：廢話加冷知識 ---- */
+const factNo = {}; let saying = 0, hush = () => {};
+const nextFact = c => { const l = trip.facts[c]; factNo[c] = ((factNo[c] ?? Math.floor(Math.random() * l.length)) + 1) % l.length; return l[factNo[c]]; };
+function say(quip, city) { // 回傳收尾函式；落地後多留一下讓人讀完
+  const el = $('#load'), id = ++saying, f = nextFact(city), q = [...trip.quips[quip]].sort(() => Math.random() - 0.5); let i = 0;
+  el.innerHTML = `<b></b><p>${esc(f.t)}</p>`; const b = $('b', el), turn = () => { b.textContent = q[i++ % q.length]; b.style.animation = 'none'; void b.offsetWidth; b.style.animation = ''; };
+  hush(); turn(); el.classList.add('on'); document.body.classList.add('busy'); // busy：過場時地圖上不放其他字
+  const t = setInterval(turn, 1700), t0 = Date.now(), hide = () => { clearInterval(t); if (id === saying) { el.classList.remove('on'); document.body.classList.remove('busy'); M.tidy(); } }; hush = hide; el.onclick = hide;
+  return () => setTimeout(hide, Math.max(900, 5200 - (Date.now() - t0)));
+}
+
+async function goRegion(first) {
+  if (!first) hush();
+  view = { level: 'region', city: null, day: null }; document.body.dataset.level = 'region'; over(false); setSnap('peek'); hud(); hero(); syncPad(); renderSheet(); $('#sheet-body').scrollTop = 0;
+  await M.toRegion(S.items(), first);
+}
+const toNow = () => { const b = $('#sheet-body'), n = $('.nx', b); if (n && dayOf(view.day).date === todayStr()) b.scrollTop = n.offsetTop - b.offsetTop - 90; };
+async function goCity(id, day) {
+  over(false); pickCity = cityOf(id); if (view.city === id) hush();
+  const c = cityOf(id), landed = view.city !== id ? say(id, id) : null; view = { level: 'city', city: id, day: day || c.days[0] }; document.body.dataset.level = 'city'; setSnap('half'); syncPad(); hud(); renderSheet(); $('#sheet-body').scrollTop = 0;
+  toNow();
+  dispatchEvent(new CustomEvent('tour', { detail: 'city' }));
+  await M.toCity(c, S.items(view.day), stopsOf(view.day)); landed?.();
+}
+function goDay(n, wide) {
+  hush(); over(false);
+  const c = dayOf(n).city; pickCity = cityOf(c); view = { level: 'day', city: c, day: n, wide: wide ?? view.wide ?? view.level === 'region', whole: true };
+  document.body.dataset.level = 'day'; if (snap === 'peek') setSnap('half'); syncPad(); hud(); renderSheet(); $('#sheet-body').scrollTop = 0;
+  toNow();
+  dispatchEvent(new CustomEvent('tour', { detail: 'day' }));
+  return M.toDay(S.items(n), stopsOf(n));
+}
+
+/* ---- 其他頁 ---- */
+const credit = i => i ? `<small class="credit"><a href="${i.src}" target="_blank" rel="noopener">${esc(i.by)}，${esc(i.lic)}</a></small>` : '';
+const aerial = ll => { // 住宿沒有可轉載的照片，用空拍圖標出建築位置
+  const z = 18, n = 2 ** z, x = (ll[0] + 180) / 360 * n, r = ll[1] * Math.PI / 180, y = (1 - Math.asinh(Math.tan(r)) / Math.PI) / 2 * n, X = Math.floor(x), Y = Math.floor(y); let h = '';
+  for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) h += `<img src="https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${z}/${X + i}/${Y + j}.jpg" alt="" crossorigin="anonymous" loading="lazy" style="left:calc(50% + ${Math.round((X + i - x) * 256)}px);top:calc(50% + ${Math.round((Y + j - y) * 256)}px)">`;
+  return `<div class="aerial">${h}<i></i></div>`;
+};
+const PAGES = {
+  move() {
+    return `<h2>交通</h2>` + trip.days.map(d => {
+      const legs = S.items(d.n).filter(x => x.kind === 'leg'); if (!legs.length) return '';
+      return `<h3>${md(d)} 週${d.wd}</h3><ol class="line flat">${legs.map(legRow).join('')}</ol>`;
+    }).join('') + `<button type="button" class="addbtn" data-act="addleg">新增一段交通</button>`;
+  },
+  stay() {
+    return `<h2>住宿</h2><p>兩人共 ${ntd(trip.budget.stay)}，每人每晚約 ${ntd(trip.budget.stay / 2 / 8)}。</p>` + trip.stays.map(s => {
+      const own = S.list('photo').find(p => p.stay === s.id);
+      return `<article class="stay">${own ? `<img class="cover" data-blob="${own.id}" alt="${esc(s.name)}">` : aerial(s.ll)}<div><h3>${esc(s.name)}</h3>${tag('me')}<p>${s.date}，${s.nights} 晚，兩人 ${ntd(s.twd)}</p><p>${esc(s.addr)}</p><ul>${s.tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
+        <div class="acts"><a href="${mapsLink(s.ja)}" target="_blank" rel="noopener">Google 地圖與照片</a><button type="button" data-fly="${s.id}">飛到這裡</button><button type="button" data-act="pick" data-day="${s.day}" data-stay="${s.id}">換成自己的照片</button></div></div></article>`;
+    }).join('') + `<h2>美食</h2><div class="foods">${trip.foods.map(f => `<article>${`<img src="${f.img.u}" alt="${esc(f.name)}" loading="lazy" crossorigin="anonymous">`}<h3>${esc(f.name)}</h3>${tag('ai')}<p>${esc(f.desc)}</p>${f.gen ? '<small class="credit">示意照片</small>' : ''}${credit(f.img)}<div class="acts"><a href="${mapsLink(f.ja)}" target="_blank" rel="noopener">Google 地圖</a><button type="button" data-fly="${f.id}">飛到這裡</button><button type="button" data-addfood="${f.id}">排進行程</button></div></article>`).join('')}</div>`;
+  },
+  photo() {
+    const ph = S.list('photo').filter(p => !p.stay);
+    return `<h2>相簿</h2>${ph.length ? '' : '<p>還沒有照片。從下面任一天加進來，會自動縮小存放。</p>'}` + trip.days.map(d => `<h3>${md(d)} ${cityOf(d.city).name}</h3><div class="grid">${ph.filter(p => p.day === d.n).map(p => `<button type="button" data-photo="${p.id}"><img data-blob="${p.id}" alt="${esc(p.cap || '旅行照片')}"></button>`).join('')}<button type="button" class="addphoto" data-act="pick" data-day="${d.n}">加照片</button></div>`).join('');
+  },
+  budget() {
+    const b = budget(), used = b.rows.reduce((a, x) => a + x.used, 0), max = Math.max(1, ...Object.values(b.byDay)), ex = S.list('expense').sort((x, y) => y.day - x.day);
+    return `<h2>預算</h2><p class="big"><b>${roll('all', used)}</b><span>每人目前合計（已付清加上已排的）</span></p>
+      <div class="gauges">${b.rows.map(gauge).join('')}</div>
+      ${b.unknown ? `<p class="hint">還有 ${b.unknown} 段交通沒有金額，例如過路費和油錢。知道後點進那段填上，預算才會準。</p>` : ''}
+      <button type="button" class="addbtn" data-act="expense">記一筆花費</button>
+      <h3>每天花多少</h3><div class="bars">${trip.days.map(d => `<div><span>${b.byDay[d.n] ? Math.round(b.byDay[d.n]).toLocaleString() : ''}</span><i style="height:${Math.round(b.byDay[d.n] / max * 100)}px"></i><b>${md(d)}</b></div>`).join('')}</div><p class="hint">每人新台幣，不含機票、住宿和租車費。</p>
+      ${ex.length ? `<h3>記帳</h3><ul class="exp">${ex.map(e => `<li><span><b>${esc(e.title)}</b><em>${md(dayOf(e.day))}${e.split ? '，兩人平分' : ''}</em></span><strong>${e.cur === 'TWD' ? ntd(e.amount) : yen(e.amount)}</strong><button type="button" data-delexp="${e.id}">刪除</button></li>`).join('')}</ul>` : ''}
+      <details class="more"><summary>匯率與預算設定</summary><form class="fields" data-form="caps"><label>1 日圓換多少台幣<input name="rate" inputmode="decimal" value="${b.r}"></label><label>吃喝預算（每人 NT$）<input name="eat" inputmode="numeric" value="${b.rows[3].cap || ''}"></label><label>玩樂購物預算（每人 NT$）<input name="fun" inputmode="numeric" value="${b.rows[4].cap || ''}"></label><button type="submit">儲存設定</button></form></details>
+      <details class="more"><summary>已付款明細</summary><ul class="exp">${trip.budget.flights.map(f => `<li><span><b>${esc(f[0])}</b><em>兩人</em></span><strong>${ntd(f[1])}</strong></li>`).join('')}${trip.stays.map(s => `<li><span><b>${esc(s.name)}</b><em>${s.date}</em></span><strong>${ntd(s.twd)}</strong></li>`).join('')}<li><span><b>四國租車</b><em>兩人，${trip.carDate}</em></span><strong>${ntd(trip.budget.car)}</strong></li></ul></details>`;
+  },
+};
+function renderPage() { const p = $('#page'), t = p.scrollTop; p.innerHTML = `<div class="wrap">${PAGES[tab]()}</div>`; p.scrollTop = t; fillBlobs(p); animate(p); }
+function setTab(t) {
+  const same = tab === t; tab = t; document.body.dataset.tab = t; hush(); $$('#tabs button').forEach(b => b.toggleAttribute('aria-current', b.dataset.tab === t));
+  $('#page').hidden = t === 'map'; $('#sheet').hidden = t !== 'map'; hud();
+  if (t === 'map') renderSheet(); else { renderPage(); if (!same) $('#page').scrollTop = 0; }
+  dispatchEvent(new CustomEvent('tour', { detail: 'tab:' + t }));
+}
+const refresh = () => { if (view.level === 'region') hero(); tab === 'map' ? renderSheet() : renderPage(); };
+
+/* ---- 對話框 ---- */
+const dlg = $('#dlg');
+function openDlg(html, onSubmit) {
+  hush();
+  dlg.innerHTML = `<form method="dialog"><button type="button" class="x" data-close aria-label="關閉">關閉</button>${html}</form>`;
+  dlg.onsubmit = e => { e.preventDefault(); onSubmit?.(new FormData(e.target)); };
+  if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; fillBlobs(dlg);
+}
+dlg.addEventListener('change', e => { const k = e.target.dataset.pref; if (k) { (k === 'snow' ? Snow.toggle : M.setRelief)(e.target.checked); try { localStorage.setItem(k, e.target.checked ? 'on' : 'off'); } catch { /* 無痕模式 */ } } });
+dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[data-close]')) dlg.close(); });
+const toast = (t, ms = 2600) => { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), ms); };
+const daySelect = v => `<select name="day">${trip.days.map(d => `<option value="${d.n}" ${d.n === v ? 'selected' : ''}>${md(d)} 週${d.wd} ${cityOf(d.city).name}</option>`).join('')}</select>`;
+const num = v => v === '' || v == null ? null : +String(v).replace(/[^\d.]/g, '') || 0;
+
+function legDlg(id, show) {
+  const it = S.items().find(x => x.id === id), cur = show || it.pick || it.options.find(o => o.rec)?.id || it.options[0]?.id || 'own';
+  openDlg(`<h2>${esc(it.title)}</h2>${tag(srcOf(it))}${it.note ? `<p>${esc(it.note)}</p>` : ''}
+    <div class="opts">${it.options.map(o => `<label class="opt ${o.mode}"><input type="radio" name="pick" value="${o.id}" ${cur === o.id ? 'checked' : ''}>
+      <span class="oh">${icon(o.mode)}<b>${esc(o.name)}</b>${o.rec && it.options.length > 1 ? '<mark>建議</mark>' : ''}</span>
+      <span class="om"><b>${esc(o.dur)}</b><b>${o.cost != null ? yen(o.cost) : '費用另計'}</b></span>
+      <span class="pc">${o.pros.map(p => `<i class="pro">${esc(p)}</i>`).join('')}${o.cons.map(p => `<i class="con">${esc(p)}</i>`).join('')}</span></label>`).join('')}
+      <label class="opt"><input type="radio" name="pick" value="own" ${cur === 'own' ? 'checked' : ''}><span class="oh"><b>自己填</b></span>
+      <span class="own"><select name="ownMode" aria-label="方式">${Object.entries(MODES).map(([k, v]) => `<option value="${k}" ${it.ownMode === k ? 'selected' : ''}>${v}</option>`).join('')}</select><input name="ownName" placeholder="怎麼去" value="${esc(it.ownName)}"><input name="ownDur" placeholder="多久" value="${esc(it.ownDur)}"></span></label></div>
+    <div class="fields two"><label>出發時間<input name="time" value="${esc(it.time)}"></label><label>實際花費（每人 ¥）<input name="cost" inputmode="numeric" placeholder="不填就用估計值" value="${it.cost ?? ''}"></label></div>
+    <div class="fields"><label>備註、訂位代號<textarea name="memo" rows="2">${esc(it.memo)}</textarea></label></div>
+    <div class="acts">${it.nav ? `<a href="${it.nav}" target="_blank" rel="noopener">用 Google 地圖導航</a>` : ''}${it.mine ? '<button type="button" data-act="del" data-id="' + id + '">刪除</button>' : ''}</div>
+    <button type="submit" class="go">儲存</button>`, async f => {
+    const before = budget().rows[2].used;
+    await S.patch(id, 'leg', { pick: f.get('pick'), time: f.get('time') || it.time, cost: num(f.get('cost')), memo: f.get('memo'), ownMode: f.get('ownMode'), ownName: f.get('ownName'), ownDur: f.get('ownDur') });
+    dlg.close(); if (tab === 'map' && view.level !== 'region') M.drawRoute(S.items(view.day), true);
+    const m = budget().rows[2], diff = m.used - before; toast(`${Math.abs(diff) > 1 ? `交通${diff > 0 ? '多' : '省'}了 ${ntd(Math.abs(diff))}，` : ''}${m.used > m.cap ? `已超出預算 ${ntd(m.used - m.cap)}` : `預算還剩 ${ntd(m.cap - m.used)}`}`, 3600);
+  });
+  $$('.own input, .own select', dlg).forEach(x => x.onfocus = () => { $('[value=own]', dlg).checked = true; });
+}
+function stopView(id) {
+  const it = S.items().find(x => x.id === id), p = spot(it.place);
+  openDlg(`${p?.img ? `<img class="hero" src="${p.img.u}" alt="${esc(p.cap || p.name)}" crossorigin="anonymous">${p.cap ? `<small class="credit">${esc(p.cap)}</small>` : ''}${p.gen ? '<small class="credit">示意照片</small>' : ''}${credit(p.img)}` : ''}
+    <h2>${esc(it.title)}</h2>${tag(srcOf(it))}<p>${md(dayOf(it.day))} ${esc(it.time)}</p>${it.note ? `<p>${esc(it.note)}</p>` : ''}${p?.desc ? `<p>${esc(p.desc)}</p>` : ''}${p?.addr ? `<p>${esc(p.addr)}</p>` : ''}
+    <div class="acts"><a href="${esc(it.url || (it.ll ? mapsLink(`${it.ll[1]},${it.ll[0]}`) : mapsLink(p?.ja || it.q || it.title)))}" target="_blank" rel="noopener">${it.url?.includes('apple') ? 'Apple' : 'Google'} 地圖</a>${llOf(it) ? `<button type="button" data-flystop="${id}">飛到這裡</button>` : ''}<button type="button" data-act="edit" data-id="${id}">修改</button><button type="button" data-act="del" data-id="${id}">刪除</button></div>`);
+}
+function stopDlg(o) { // 新增或修改：先選做什麼，再拉時間
+  const edit = !!o.id, m = toMin(o.time), type = o.type || (edit ? typeOf(o) : 'eat'), day = o.day;
+  let here = llOf(o) ? { ll: llOf(o), name: o.q || spot(o.place)?.name || o.title || '地圖上的位置', old: true } : null, loose = false;
+  const track = n => S.items(n).filter(x => x.kind === 'stop' && x.id !== o.id).map(x => `<i style="left:${(toMin(x.time) - 360) / 1080 * 100}%" title="${esc(x.title)}"></i>`).join('');
+  openDlg(`<h2>${edit ? '修改行程' : '新增行程'}</h2>
+    <div class="types" role="radiogroup" aria-label="想做什麼">${Object.entries(TYPES).map(([k, v]) => `<label><input type="radio" name="type" value="${k}" ${k === type ? 'checked' : ''}><span>${icon(k)}${v}</span></label>`).join('')}</div>
+    <div class="fields"><label>要做什麼<input name="title" required maxlength="60" placeholder="例如：吃霜淇淋" value="${esc(o.title)}"></label></div>
+    ${o.practice ? '' : `<div class="fields spot"><label>地點<input name="where" enterkeyhint="search" autocomplete="off" placeholder="店名、地址，或貼上地圖網址"></label><p role="status">${here ? `已標好：${esc(here.name)}` : '有地點才會出現在地圖和路線動畫上。'}</p><ul class="hits"></ul><div class="acts"><button type="button" data-find>找地點</button><button type="button" data-aim>在地圖上點</button></div></div>`}
+    <div class="when"><output>${toTime(m)}</output><div class="ruler"><div class="dots">${track(day)}</div><input type="range" name="min" min="360" max="1440" step="15" value="${Math.max(360, m)}" aria-label="時間"><div class="hrs"><span>6 點</span><span>12 點</span><span>18 點</span><span>24 點</span></div></div><p class="near"></p></div>
+    <div class="fields two"><label>哪一天${daySelect(day)}</label><label>每人花費（¥）<input name="cost" inputmode="numeric" placeholder="可以不填" value="${o.cost ?? ''}"></label></div>
+    <div class="fields"><label>誰找的<select name="src"><option value="me">自己找的</option><option value="ai" ${(edit ? srcOf(o) : o.src) === 'ai' ? 'selected' : ''}>Claude 找的</option></select></label><label>備註<textarea name="note" rows="2">${esc(o.note)}</textarea></label></div>
+    <button type="submit" class="go">${edit ? '儲存' : '加進行程'}</button>`, async f => {
+    const data = { src: f.get('src'), type: f.get('type'), title: f.get('title').trim(), time: toTime(+f.get('min')), day: +f.get('day'), cost: num(f.get('cost')), note: f.get('note') };
+    if (loose) { await find(); if (loose) return say('先選一個地點，或把這格清空。', true); }
+    if (o.place) data.place = o.place; const moved = here && !here.old; if (moved) { data.ll = here.ll; data.q = here.name; data.url = here.url || ''; }
+    if (o.practice) { dlg.close(); o.practice(data); return; }
+    if (edit) await S.patch(o.id, 'stop', data); else { await S.add('stop', { ...data, mine: true }); party(); }
+    dlg.close(); if (tab !== 'map') setTab('map');
+    if (moved) setSnap('half'); // 讓出地圖，看得到新的點和路線
+    if (moved || view.day !== data.day || view.level === 'region') await goDay(data.day, true); else M.setStops(stopsOf(data.day));
+    if (data.cost) { const r = budget().rows[data.type === 'eat' ? 3 : 4]; toast(`${r.name}累計 ${ntd(r.used)}${r.cap ? r.used > r.cap ? '，超出預算了' : `，還剩 ${ntd(r.cap - r.used)}` : ''}`); } else toast(edit ? '已儲存' : '已加進行程');
+  });
+  const box = $('.spot', dlg), where = $('[name=where]', dlg), say = (t, bad) => { const p = $('p', box); p.textContent = t; p.classList.toggle('err', !!bad); };
+  const setHere = h => { here = h; loose = false; $('.hits', box).innerHTML = ''; say(`已標好：${h.name}`); const t = $('[name=title]', dlg); if (!t.value.trim() && h.name !== '地圖上的位置') t.value = h.name.slice(0, 60); };
+  const read = () => { // 貼上網址或座標就直接認，不用按鈕
+    const t = where.value.trim(), p = P.parse(t); loose = !!t; $('.hits', box).innerHTML = '';
+    if (p.ll) return setHere({ ll: p.ll, name: p.name || '地圖上的位置', url: p.url });
+    if (p.short) return say('短網址讀不到位置。請打開它，複製店名貼過來；或在 Google 地圖長按店家，複製那串座標。', true);
+    if (t) say('按「找地點」搜尋。'); else say(here ? `已標好：${here.name}` : '有地點才會出現在地圖和路線動畫上。');
+  };
+  async function find() {
+    const p = P.parse(where.value); if (p.ll || p.short) return read(); if (!p.name) return where.focus();
+    say('搜尋中'); let hits; try { hits = await P.search(p.name, cityOf(dayOf(+sel.value).city).c); } catch (e) { return say(`${e.message}，可以改用「在地圖上點」。`, true); }
+    if (!hits.length) return say('找不到。換日文店名試試，或用「在地圖上點」。', true);
+    say('選一個（資料：OpenStreetMap、國土地理院）'); $('.hits', box).innerHTML = hits.map((h, i) => `<li><button type="button" data-hit="${i}"><b>${esc(h.name)}</b><span>${esc(h.sub)}</span></button></li>`).join('');
+    $('.hits', box).onclick = e => { const b = e.target.closest('[data-hit]'); if (b) setHere({ ...hits[b.dataset.hit], url: p.url }); };
+  }
+  if (box) {
+    where.oninput = read; where.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); find(); } }; $('[data-find]', box).onclick = find;
+    $('[data-aim]', box).onclick = async () => { const d = +sel.value, prev = stopsOf(d).at(-1); const ll = await aim(here?.ll || prev?.ll || cityOf(dayOf(d).city).c); if (ll) { where.value = ''; setHere({ ll, name: '地圖上的位置' }); } };
+  }
+  const range = $('[name=min]', dlg), sel = $('[name=day]', dlg), near = () => {
+    const v = +range.value, l = S.items(+sel.value).filter(x => x.id !== o.id), prev = l.filter(x => !/\//.test(x.time) && toMin(x.time) <= v).at(-1), next = l.find(x => toMin(x.time) > v && !/\//.test(x.time));
+    $('output', dlg).textContent = toTime(v); $('.dots', dlg).innerHTML = track(+sel.value);
+    $('.near', dlg).textContent = [prev && `接在「${prev.title}」之後`, next && `${next.time}「${next.title}」之前`].filter(Boolean).join('，');
+  };
+  range.oninput = sel.onchange = near; near();
+}
+// 暫時收起表單，讓人把地圖移到要的位置；表單內容留在 dlg 裡，回來時還在
+function aim(ll) {
+  return new Promise(ok => {
+    const bar = document.createElement('div'); bar.id = 'aim'; bar.innerHTML = '<i></i><div><p>移動地圖，把目標放到十字上</p><button type="button">取消</button><button type="button" class="go">就是這裡</button></div>';
+    const back = M.aim(ll), end = v => { bar.remove(); document.body.classList.remove('aiming'); back(); dlg.showModal(); ok(v); };
+    document.body.classList.add('aiming'); document.body.append(bar); dlg.close();
+    const [no, yes] = $$('button', bar); no.onclick = () => end(null); yes.onclick = () => end(M.center());
+  });
+}
+function addLegDlg() {
+  openDlg(`<h2>新增一段交通</h2><div class="types">${Object.entries(MODES).map(([k, v], i) => `<label><input type="radio" name="ownMode" value="${k}" ${i ? '' : 'checked'}><span>${icon(k)}${v}</span></label>`).join('')}</div>
+    <div class="fields"><label>從哪裡到哪裡<input name="title" required placeholder="例如：飯店到水族館"></label><label>怎麼去<input name="ownName" placeholder="例如：地鐵海岸線"></label></div>
+    <div class="fields two"><label>哪一天${daySelect(view.day || 1)}</label><label>出發時間<input type="time" name="time" value="10:00" required></label><label>要多久<input name="ownDur"></label><label>每人花費（¥）<input name="cost" inputmode="numeric"></label></div><button type="submit" class="go">加進交通</button>`,
+    async f => { await S.add('leg', { mine: true, pick: 'own', options: [], title: f.get('title'), ownMode: f.get('ownMode'), ownName: f.get('ownName'), ownDur: f.get('ownDur'), day: +f.get('day'), time: f.get('time'), cost: num(f.get('cost')) }); dlg.close(); toast('已加進交通'); });
+}
+function expenseDlg() {
+  openDlg(`<h2>記一筆花費</h2><div class="types three">${[['eat', '吃喝', 'eat'], ['fun', '玩樂購物', 'shop'], ['move', '交通', 'train']].map(([k, v, i], n) => `<label><input type="radio" name="cat" value="${k}" ${n ? '' : 'checked'}><span>${icon(i)}${v}</span></label>`).join('')}</div>
+    <div class="fields two"><label>金額<input name="amount" inputmode="decimal" required></label><label>幣別<select name="cur"><option value="JPY">日圓</option><option value="TWD">台幣</option></select></label></div>
+    <div class="fields"><label>買了什麼<input name="title" required></label><label>哪一天${daySelect(view.day || trip.days.find(d => d.date === todayStr())?.n || 1)}</label><label class="check"><input type="checkbox" name="split" checked>這是兩人一起的，平分計算</label></div><button type="submit" class="go">記下來</button>`,
+    async f => { const amount = num(f.get('amount')); if (!amount) return toast('金額要填數字'); await S.add('expense', { cat: f.get('cat'), amount, cur: f.get('cur'), title: f.get('title'), day: +f.get('day'), split: !!f.get('split') }); dlg.close(); const r = budget().rows.find(x => x.id === f.get('cat')); toast(`${r.name}累計 ${ntd(r.used)}`); });
+}
+async function gallery(id) {
+  const all = S.list('photo').filter(p => !p.stay).sort((a, b) => a.day - b.day), data = [];
+  for (const p of all) { if (!urls[p.id]) { const b = await S.blobGet(p.id); if (!b) continue; urls[p.id] = URL.createObjectURL(b); } const im = new Image(); im.src = urls[p.id]; await im.decode().catch(() => {}); data.push({ id: p.id, src: urls[p.id], msrc: urls[p.id], width: im.naturalWidth, height: im.naturalHeight, cap: p.cap, day: p.day }); }
+  const ps = new PhotoSwipe({ dataSource: data, index: Math.max(0, data.findIndex(x => x.id === id)), bgOpacity: 0.95, closeTitle: '關閉', zoomTitle: '放大', arrowPrevTitle: '上一張', arrowNextTitle: '下一張', indexIndicatorSep: ' / ' });
+  ps.addFilter('thumbEl', (el, d) => $(`#${tab === 'map' ? 'sheet' : 'page'} [data-photo="${d.id}"] img`) || el);
+  ps.on('uiRegister', () => {
+    ps.ui.registerElement({ name: 'edit', order: 9, isButton: true, html: '編輯', onClick: () => { const cur = ps.currSlide.data.id; ps.close(); photoView(cur); } });
+    ps.ui.registerElement({ name: 'cap', order: 9, appendTo: 'root', onInit: el => ps.on('change', () => { const d = ps.currSlide.data, x = dayOf(d.day); el.textContent = `${md(x)} ${cityOf(x.city).name}${d.cap ? '，' + d.cap : ''}`; }) });
+  });
+  ps.init();
+}
+async function photoView(id) {
+  const p = S.list('photo').find(x => x.id === id);
+  openDlg(`<img class="hero whole" data-blob="${id}" alt="${esc(p.cap || '旅行照片')}"><div class="fields two"><label>說明<input name="cap" value="${esc(p.cap)}"></label><label>哪一天${daySelect(p.day)}</label></div>
+    <div class="acts"><button type="button" data-act="share" data-id="${id}">存到手機或分享</button><button type="button" data-act="delphoto" data-id="${id}">刪除</button></div><button type="submit" class="go">儲存</button>`,
+    async f => { await S.patch(id, 'photo', { cap: f.get('cap'), day: +f.get('day') }); dlg.close(); });
+}
+/* ---- 說明：教學與放到 iPhone 桌面 ---- */
+const ua = navigator.userAgent, isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const inApp = /Line\/|FBAN|FBAV|Instagram|CriOS|FxiOS|EdgiOS/.test(ua);
+function helpDlg() { openDlg(`<h2>需要什麼</h2><ul class="menu"><li><button type="button" data-act="tour">怎麼用這個地圖</button></li><li><button type="button" data-act="install">放到 iPhone 桌面</button></li></ul>`); }
+const SH = { dots: '<circle cx="40" cy="40" r="26"/><path d="M29 40h.01M40 40h.01M51 40h.01" stroke-width="5"/>', share: '<path d="M28 34h-6v32h36V34h-6M40 50V14M29 24l11-11 11 11"/>', add: '<rect x="16" y="16" width="48" height="48" rx="11"/><path d="M40 29v22M29 40h22"/>' };
+function installDlg() {
+  const step = (art, t, d) => `<li>${art}<div><b>${t}</b><p>${d}</p></div></li>`, svg = k => `<svg viewBox="0 0 80 80" aria-hidden="true">${SH[k]}</svg>`;
+  openDlg(`<h2>放到 iPhone 桌面</h2>${installed() ? '<p>你已經從桌面開啟了，不用再做一次。</p>' : inApp && isIOS ? '<p class="warn">現在不是在 Safari 裡。先複製網址，再貼到 Safari 開啟。</p><div class="acts"><button type="button" data-act="copyurl">複製網址</button></div>' : ''}
+    <ol class="steps">${step(svg('dots'), '點網址列右邊的「⋯」', '一定要用 Safari 開。較舊的 iOS 沒有這顆，直接看下一步。')}${step(svg('share'), '點「分享」', '舊版的分享按鈕在畫面最下面中間。')}${step(svg('add'), '往下滑，點「加入主畫面」', '沒看到就繼續往下滑。')}${step('<img src="icons/icon-180.png" alt="">', '點右上角「加入」', '從桌面打開後，再輸入一次密碼。')}</ol>`);
+}
+async function settingsDlg() {
+  const cfg = await S.syncConfig();
+  openDlg(`<h2>設定</h2><label class="check"><input type="checkbox" data-pref="snow" ${pref('snow') ? 'checked' : ''}>地圖上飄雪</label><label class="check"><input type="checkbox" data-pref="relief" ${pref('relief') ? 'checked' : ''}>立體地形（手機發燙時可關掉）</label>
+    <h3>兩支手機同步</h3>${cfg ? `<p>${esc(S.syncState.msg)}</p><div class="acts"><button type="button" data-act="syncnow">立刻同步</button><button type="button" data-act="sharesync">把設定傳給另一支手機</button></div>` : `
+    <details class="more" open><summary>這是第一支手機</summary><ol><li>到 <a href="https://supabase.com/dashboard" target="_blank" rel="noopener">Supabase</a> 註冊，建立免費專案</li><li>打開 SQL Editor，貼上並執行 <button type="button" data-act="copysql">複製 SQL</button></li><li>從專案的 API 設定複製網址和公開金鑰，貼到下面</li></ol>
+    <div class="fields"><label>專案網址<input name="url" placeholder="https://xxxx.supabase.co" autocapitalize="none"></label><label>公開金鑰（publishable 或 anon）<input name="key" autocapitalize="none"></label></div></details>
+    <details class="more"><summary>這是第二支手機</summary><div class="fields"><label>貼上第一支手機傳來的整段文字<textarea name="paste" rows="4" autocapitalize="none"></textarea></label></div></details>
+    <p role="alert" class="err"></p><button type="submit" class="go">連線</button>`}${wxNote()}`,
+    async f => { const err = $('.err', dlg), t = f.get('paste')?.trim() || ''; err.textContent = '連線中'; try {
+      const g = k => new RegExp(k + '：(\\S+)').exec(t)?.[1], url = t ? g('專案網址') : f.get('url'), key = t ? g('公開金鑰') : f.get('key');
+      if (!url || !key || (t && !g('同步碼'))) throw new Error(t ? '這段文字不完整，請整段重新複製' : '網址和金鑰都要填'); if (/service_role|sb_secret/.test(key)) throw new Error('這是秘密金鑰，請改用公開金鑰');
+      await S.connect(url, key, t ? g('同步碼') : ''); dlg.close(); toast(S.syncState.msg); } catch (e) { err.textContent = e.message; } });
+}
+
+/* ---- 照片 ---- */
+async function shrink(file) {
+  let bmp; try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { bmp = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('這個檔案不是能開啟的照片')); i.src = URL.createObjectURL(file); }); }
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.82));
+}
+document.addEventListener('change', async e => {
+  if (e.target.dataset.todo) { const id = e.target.dataset.todo; await S.patch(id, 'todo', { done: true }); return toast('完成了一件'); }
+  if (e.target.type !== 'file') return;
+  const files = [...e.target.files], { day, stay } = e.target.dataset, old = stay ? S.list('photo').filter(p => p.stay === stay) : []; let n = 0;
+  for (const f of files) { toast(`正在加入 ${++n} / ${files.length}`, 60000); try { await S.addPhoto(await shrink(f), { day: +day, ...(stay && { stay }), cap: '', ts: f.lastModified }); } catch (err) { toast(err.message); return; } }
+  if (n) { for (const p of old) await S.removePhoto(p.id); toast(`已加入 ${n} 張照片`); }
+});
+
+/* ---- 點擊 ---- */
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button, [data-act]'); if (!b) return; const d = b.dataset;
+  if (d.tab) { if (d.tab === 'map' && tab === 'map') return goRegion(); return setTab(d.tab); }
+  if (d.day && !d.act) { const n = +d.day; return view.level === 'city' && cityOf(view.city).days.includes(n) ? goCity(view.city, n) : goDay(n); }
+  if (d.leg) return legDlg(d.leg);
+  if (d.stop) return stopView(d.stop);
+  if (d.photo) return gallery(d.photo);
+  if (d.fly || d.flystop) { const ll = d.fly ? spot(d.fly).ll : llOf(S.items().find(x => x.id === d.flystop)); if (dlg.open) dlg.close(); if (tab !== 'map') setTab('map'); setSnap('peek'); syncPad(); if (d.fly) { view = { level: 'day', city: spot(d.fly).city, day: spot(d.fly).day, wide: true, whole: true }; hud(); renderSheet(); M.setStops([{ id: '', title: spot(d.fly).name, ll }]); } return M.toPlace(ll); }
+  if (d.addfood) { const f = spot(d.addfood); return stopDlg({ day: f.day, time: '18:00', type: 'eat', title: f.name, place: f.id, src: 'ai' }); }
+  if (d.delexp) { await S.patch(d.delexp, 'expense', { deleted: true }); return toast('已刪除'); }
+  switch (d.act) {
+    // 選擇器固定放在畫面外層，挑照片期間畫面重畫也不會把它換掉
+    case 'pick': { const i = $('#picker'); i.value = ''; i.dataset.day = d.day; i.dataset.stay = d.stay || ''; i.multiple = !d.stay; return i.click(); }
+    case 'insert': return tour?.practice ? tour.practice(d) : stopDlg({ day: +d.day, time: d.time });
+    case 'edit': return stopDlg(S.items().find(x => x.id === d.id));
+    case 'del': { const it = S.items().find(x => x.id === d.id); await S.patch(d.id, it.kind, { deleted: true }); dlg.close(); if (view.day) { M.setStops(stopsOf(view.day)); M.drawRoute(S.items(view.day), false); } return toast(`已刪除「${it.title}」`); }
+    case 'delphoto': await S.removePhoto(d.id); dlg.close(); return toast('已刪除照片');
+    case 'share': { const f = new File([await S.blobGet(d.id)], 'trip.jpg', { type: 'image/jpeg' }); if (navigator.canShare?.({ files: [f] })) return navigator.share({ files: [f] }).catch(() => {}); const a = document.createElement('a'); a.href = urls[d.id]; a.download = 'trip.jpg'; return a.click(); }
+    case 'fly': return goCity(pickCity.id);
+    case 'over': return over(true);
+    case 'prev': case 'next': return hero(d.act === 'prev' ? -1 : 1);
+    case 'tour': return startTour(true);
+    case 'install': return installDlg();
+    case 'copyurl': await navigator.clipboard.writeText(location.origin + location.pathname); return toast('已複製網址');
+    case 'todo': return $('.alerts').scrollIntoView({ behavior: 'smooth' });
+    case 'budget': return setTab('budget');
+    case 'cap': { const i = $(`[data-form=caps] [name=${d.id}]`); if (i) i.closest('details').open = true; i?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return i?.focus({ preventScroll: true }); }
+    case 'expense': return expenseDlg();
+    case 'addleg': return addLegDlg();
+    case 'copysql': await navigator.clipboard.writeText(await (await fetch('supabase.sql')).text()); return toast('已複製 SQL');
+    case 'syncnow': await S.sync(); return toast(S.syncState.msg);
+    case 'sharesync': { const c = await S.syncConfig(), text = `專案網址：${c.url}\n公開金鑰：${c.key}\n同步碼：${await S.syncCode()}`; if (navigator.share) return navigator.share({ text }).catch(() => {}); await navigator.clipboard.writeText(text); return toast('已複製設定'); }
+  }
+});
+document.addEventListener('submit', async e => {
+  if (e.target.dataset.form !== 'caps') return; e.preventDefault(); const f = new FormData(e.target);
+  for (const k of ['rate', 'eat', 'fun']) await S.patch('set_' + k, 'set', { v: num(f.get(k)) });
+  toast('已儲存設定');
+});
+$('#back').onclick = () => goRegion(); $('#help').onclick = helpDlg; $('#gear').onclick = settingsDlg;
+$('#whole').onclick = () => view.whole ? goCity(view.city, view.day) : goDay(view.day, view.wide || false);
+{ // 拖曳底頁
+  const grip = $('#grip'), order = ['peek', 'half', 'full']; let y0 = null, h0, moved;
+  grip.onpointerdown = e => { y0 = e.clientY; h0 = $('#sheet').offsetHeight; moved = false; grip.setPointerCapture(e.pointerId); };
+  grip.onpointermove = e => { if (y0 === null) return; const dy = y0 - e.clientY; if (Math.abs(dy) > 5) { moved = true; $('#sheet').style.transition = 'none'; $('#sheet').style.height = h0 + dy + 'px'; } };
+  grip.onpointerup = grip.onpointercancel = () => { if (y0 === null) return; y0 = null; const h = $('#sheet').offsetHeight; $('#sheet').style = ''; setSnap(moved ? order.reduce((a, b) => Math.abs(heightOf[b]() - h) < Math.abs(heightOf[a]() - h) ? b : a) : snap === 'half' ? 'full' : snap === 'full' ? 'peek' : 'half'); if (view.level === 'region' && snap !== 'full') over(false); syncPad(); };
+}
+
+/* ---- 沉浸式引導 ---- */
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function startTour(manual) {
+  if (tour) return; if (dlg.open) dlg.close();
+  const box = document.createElement('div'); box.id = 'tour'; box.innerHTML = '<div class="hole"></div><div class="card" role="dialog" aria-live="polite"><p></p><div class="demo"></div><div class="tb"><label class="check"><input type="checkbox" checked>下次不再顯示</label><button type="button" class="skip">離開</button><button type="button" class="next">下一步</button></div></div>';
+  document.body.append(box); const hole = $('.hole', box), card = $('.card', box); let raf, target, stop;
+  const place = () => {
+    const el = typeof target === 'function' ? target() : target, r = el?.getBoundingClientRect(), pad = 7;
+    hole.classList.toggle('none', !r?.width);
+    if (r?.width) { Object.assign(hole.style, { opacity: 1, left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px' }); const up = r.top + r.height / 2 > innerHeight / 2; card.style.top = up ? 'max(16px, env(safe-area-inset-top))' : 'auto'; card.style.bottom = up ? 'auto' : 'calc(20px + env(safe-area-inset-bottom))'; if (up && r.top < card.offsetHeight + 24) card.style.top = Math.min(innerHeight - card.offsetHeight - 16, r.bottom + 18) + 'px'; }
+    else { Object.assign(hole.style, { left: '50%', top: '40%', width: 0, height: 0 }); card.style.top = 'auto'; card.style.bottom = 'calc(20px + env(safe-area-inset-bottom))'; }
+    raf = requestAnimationFrame(place);
+  };
+  const finish = () => { if (!tour) return; tour = null; cancelAnimationFrame(raf); box.remove(); document.body.classList.remove('touring'); try { localStorage.setItem('tour', $('.check input', box).checked ? 'done' : ''); } catch { /* 無痕模式 */ } stop?.(null); };
+  // do：等她真的做到才往下；沒有 do 就按下一步
+  const step = (text, tgt, o = {}) => new Promise(ok => {
+    if (!tour) return ok(null); target = tgt; stop = v => { removeEventListener('tour', on); ok(v); };
+    $('p', card).textContent = text; $('.demo', card).innerHTML = o.demo || ''; $('.next', card).hidden = !!o.do; $('.next', card).textContent = o.label || '下一步'; hole.classList.toggle('tap', !!o.do);
+    const on = e => { if (e.detail === o.do) stop(e.detail); }; if (o.do) addEventListener('tour', on); $('.next', card).onclick = () => stop('next');
+  });
+  tour = {}; $('.skip', card).onclick = finish; document.body.classList.add('touring'); if (tab !== 'map') setTab('map');
+  await goRegion(); place();
+  await step('這是我們的旅行地圖。點「高知」，直接飛進城市看看。', () => $('.sign[data-city=kochi] .board'), { do: 'city' }); if (!tour) return;
+  target = null; $('p', card).textContent = '降落中'; $('.next', card).hidden = true; await wait(3400); if (!tour) return;
+  await step('線的樣子就是交通方式，數字是當天去的順序。白底數字是我們自己找的，黑底是 Claude 找的。', null, { demo: `<ul class="legend">${['train', 'car', 'ferry', 'bus', 'walk'].map(m => `<li><i class="${m}"></i>${MODES[m]}</li>`).join('')}</ul>` }); if (!tour) return;
+  const gap = () => $('#sheet .gap button'); setSnap('full'); syncPad(); await wait(350); $('#sheet-body').scrollTop = 0; await wait(50);
+  const got = new Promise(ok => { tour.practice = d => { tour.practice = null; box.hidden = true; dispatchEvent(new CustomEvent('tour', { detail: 'insert' })); stopDlg({ day: +d.day, time: d.time, type: 'eat', title: '一起吃霜淇淋', cost: 450, note: '', practice: ok }); dlg.addEventListener('close', () => setTimeout(ok, 0, null), { once: true }); }; });
+  await step('想加行程，就點兩站中間的「＋」。先試一筆，這是練習，不會存下來。', gap, { do: 'insert' }); if (!tour) return;
+  const made = await got; box.hidden = false; if (!tour) return;
+  if (made) {
+    const li = document.createElement('li'); li.className = 'stopr me fresh'; li.innerHTML = `<time>${made.time}</time><button type="button" tabindex="-1"><span><b>${esc(made.title)}</b>${made.cost ? `<em>每人 ${yen(made.cost)}</em>` : ''}</span><span class="ti">${icon(made.type)}</span></button>`;
+    const later = $$('#sheet .stopr').find(x => toMin($('time', x).textContent) > toMin(made.time)); later ? later.before(li) : $('#sheet .line').append(li); li.scrollIntoView({ block: 'center' }); await step(`就這樣，它排進 ${made.time} 了。填了金額，預算也會自動加上去。`, li); li.remove(); if (!tour) return;
+  }
+  await step('再來看錢。點「預算」。', () => $('#tabs [data-tab=budget]'), { do: 'tab:budget' }); if (!tour) return;
+  $('#page').scrollTop = 0; await step('每一條都是一段路，紅點越靠近終點，代表預算用得越多。超過時整條線都會變紅。', () => $('[data-g=move]')); if (!tour) return;
+  if (made?.cost) { // 示範這筆花費怎麼推動進度
+    const g = $('[data-g=eat]'), add = made.cost * rate(), cur = budget().rows[3].used; g.scrollIntoView({ block: 'center' }); g.classList.add('demo-run'); $('number-flow', g).update(Math.round(cur + add)); $('.track i', g).style.width = '18%'; $('.track u', g).style.left = '18%';
+    await step(`像剛才那筆 ${yen(made.cost)}，換成台幣約 ${ntd(add)}，就會讓「吃喝」往前走。`, () => $('[data-g=eat]')); renderPage(); if (!tour) return;
+  }
+  await step('買東西時點這裡記一筆，兩人平分會自動算好。', () => $('#page [data-act=expense]')); if (!tour) return;
+  setTab('map'); setSnap('half'); await step('忘記怎麼用，或想放到手機桌面，都點這個問號。', () => $('#help'), { label: '開始用' }); if (tour) party(); finish(); if (isIOS && !installed()) installDlg();
+}
+
+/* ---- 啟動 ---- */
+async function enter(t) {
+  trip = t; document.body.dataset.tab = 'map'; const landed = say('start', t.cities[Math.floor(Math.random() * t.cities.length)].id); await mapReady; $('#gate').hidden = true; document.title = trip.title;
+  for (const id of ['sheet', 'tabs', 'tools']) $('#' + id).hidden = false; setSnap('peek');
+  M.setTrip(t); S.onChange(refresh); hud(); W.load(t.days, refresh); await goRegion(true); landed(); M.tune().then(slow => { if (slow) { document.body.classList.add('lite'); Snow.toggle(false); } });
+  const today = trip.days.find(d => d.date === todayStr()); if (today && view.level === 'region' && tab === 'map' && !tour) goCity(today.city, today.n);
+  setInterval(() => document.visibilityState === 'visible' && W.load(t.days, refresh), 36e5);
+  S.sync(); setInterval(() => document.visibilityState === 'visible' && S.sync(), 45000);
+  let seen; try { seen = localStorage.getItem('tour'); } catch { seen = 'done'; } if (!seen) startTour();
+}
+addEventListener('keydown', e => { if (e.key === 'Escape' && !dlg.open && !tour && !$('.pswp') && tab === 'map' && (view.level !== 'region' || document.body.hasAttribute('data-over'))) goRegion(); });
+setInterval(() => trip && tab === 'map' && document.visibilityState === 'visible' && !dlg.open && renderSheet(), 6e4); // 讓「下一步」跟著時間走
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && S.sync()); addEventListener('online', () => S.sync());
+let sized; addEventListener('resize', () => { if (!trip) return; syncPad(); M.tidy(); clearTimeout(sized); sized = setTimeout(() => { if (dlg.open) return; syncPad(); M.refit(); }, 250); });
+dlg.addEventListener('close', () => setTimeout(() => { if (trip && !dlg.open) { scrollTo(0, 0); syncPad(); M.refit(); } }, 350));
+// 等鍵盤收完、畫面高度穩定再讓地圖起飛
+const settled = async () => { scrollTo(0, 0); let h = -1, same = 0; for (let i = 0; i < 14 && same < 3; i++) { const v = (visualViewport?.height || innerHeight) + innerHeight; same = v === h ? same + 1 : 0; h = v; await wait(80); } scrollTo(0, 0); };
+navigator.serviceWorker?.register('sw.js'); Snow.start(pref('snow')); Snow.clouds();
+const mapReady = M.initMap({ onLost: () => tab === 'map' && !document.body.hasAttribute('data-over') && goRegion(), onZoomOut: () => tab === 'map' && view.level !== 'region' && goRegion(), onZoomIn: id => tab === 'map' && view.level === 'region' && !document.body.hasAttribute('data-over') && goCity(id), onAlt: (leg, opt) => legDlg(leg, opt), onCity: id => goCity(id), onStop: id => id && stopView(id) }).then(d => { $('#cloud').textContent = d ? `NASA 衛星雲圖，${+d.slice(5, 7)}/${+d.slice(8)} 拍攝` : ''; });
+mapReady.then(() => pref('relief') || M.setRelief(false));
+const saved = await S.resume();
+if (saved) enter(saved);
+else {
+  $('#gate').hidden = false;
+  $('#gate').onsubmit = async e => { e.preventDefault(); const btn = $('#gate button'), msg = $('#gate-msg'); btn.disabled = true; msg.textContent = '解鎖中'; const t = await S.unlock($('#pw').value).catch(() => undefined); btn.disabled = false; if (!t) { msg.textContent = t === null ? '密碼不對，再檢查一次。' : '讀不到行程資料，請確認有連上網路。'; return; } $('#pw').blur(); await settled(); enter(t); };
+}

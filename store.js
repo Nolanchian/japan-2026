@@ -1,0 +1,175 @@
+// 本機資料（IndexedDB）、加解密、雙機同步
+const DB = 'trip', enc = new TextEncoder(), dec = new TextDecoder();
+let db, keys, share, trip, rows = new Map(), listeners = [], syncing = null, again = false;
+export const syncState = { on: false, msg: '尚未設定同步', at: 0 };
+
+const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode(...u8.subarray(i, i + 32768)); return btoa(s); };
+const un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+const open = () => new Promise((ok, no) => {
+  const r = indexedDB.open(DB, 1);
+  r.onupgradeneeded = () => { for (const s of ['kv', 'rows', 'blobs']) r.result.createObjectStore(s); };
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+const tx = (store, mode, fn) => new Promise((ok, no) => {
+  const t = db.transaction(store, mode), req = fn(t.objectStore(store));
+  t.oncomplete = () => ok(req?.result); t.onerror = () => no(t.error); t.onabort = () => no(t.error);
+});
+export const kvGet = k => tx('kv', 'readonly', s => s.get(k));
+export const kvSet = (k, v) => tx('kv', 'readwrite', s => s.put(v, k));
+export const blobGet = id => tx('blobs', 'readonly', s => s.get(id));
+
+async function derive(password, salt, iter) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(password.toLowerCase().replace(/[^a-z0-9]/g, '')), 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, base, 512));
+}
+async function useBits(bits) {
+  keys = await split(bits); const k = await kvGet('skey'); share = k && await split(k);
+}
+// 行程檔用密碼解；同步資料另用隨機金鑰，四位數密碼才不會連照片一起賠進去
+const split = async b => ({ aes: await crypto.subtle.importKey('raw', b.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']), secret: b64(b.slice(32)) });
+export const syncCode = async () => b64(await kvGet('skey'));
+async function seal(u8) {
+  const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, share.aes, u8));
+  const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12); return b64(out);
+}
+async function unseal(s) { const u = un64(s); return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(0, 12) }, share.aes, u.slice(12))); }
+
+async function decryptTrip() {
+  const f = await (await fetch('trip-data.json')).json();
+  return { f, read: async () => JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: un64(f.iv) }, keys.aes, un64(f.ct)))) };
+}
+async function loadRows() {
+  const [ks, vs] = await Promise.all([tx('rows', 'readonly', s => s.getAllKeys()), tx('rows', 'readonly', s => s.getAll())]);
+  rows = new Map(ks.map((k, i) => [k, vs[i]]));
+}
+export async function resume() {
+  db = await open();
+  navigator.storage?.persist?.();
+  const bits = await kvGet('bits');
+  if (!bits) return null;
+  await useBits(bits);
+  try { trip = await (await decryptTrip()).read(); } catch (e) { if (e.name === 'OperationError') return null; throw e; }
+  await loadRows();
+  return trip;
+}
+export async function unlock(password) {
+  const f = await (await fetch('trip-data.json')).json(), bits = await derive(password, un64(f.salt), f.iter);
+  await useBits(bits);
+  try { trip = await (await decryptTrip()).read(); } catch { return null; }
+  await kvSet('bits', bits); await loadRows();
+  return trip;
+}
+
+export const onChange = fn => listeners.push(fn);
+const emit = () => listeners.forEach(f => f());
+const newId = p => p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+async function writeRow(id, kind, data) {
+  const row = { kind, data, t: Date.now(), dirty: true };
+  rows.set(id, row); await tx('rows', 'readwrite', s => s.put(row, id));
+}
+export async function patch(id, kind, change) {
+  await writeRow(id, kind, { ...(rows.get(id)?.data || {}), ...change }); emit(); sync();
+}
+export async function add(kind, data) { const id = newId(kind); await patch(id, kind, data); return id; }
+
+const minutes = t => { const m = /(\d{1,2}):(\d\d)$/.exec(t || ''); return t?.includes('/') ? -1 : m ? m[1] * 60 + +m[2] : 1440; };
+export function items(day) {
+  const base = new Map(trip.items.map((x, i) => [x.id, { ...x, order: i }]));
+  for (const [id, r] of rows) if (r.kind === 'stop' || r.kind === 'leg') base.set(id, { order: 999, ...(base.get(id) || { id, kind: r.kind, options: [] }), ...r.data });
+  return [...base.values()].filter(x => x.title && !x.deleted && (!day || x.day === day)).sort((a, b) => a.day - b.day || minutes(a.time) - minutes(b.time) || a.order - b.order);
+}
+export const list = kind => [...rows].filter(([, r]) => r.kind === kind && !r.data.deleted).map(([id, r]) => ({ id, ...r.data }));
+
+export async function addPhoto(blob, data) {
+  const id = newId('photo');
+  await tx('blobs', 'readwrite', s => s.put(blob, id));
+  await writeRow('blob:' + id, 'blob', {}); await writeRow(id, 'photo', data);
+  emit(); sync();
+}
+export async function removePhoto(id) {
+  await tx('blobs', 'readwrite', s => s.delete(id));
+  await writeRow('blob:' + id, 'blob', { deleted: true }); await patch(id, 'photo', { deleted: true });
+}
+
+/* ---- 同步 ---- */
+async function rpc(fn, body) {
+  const cfg = await kvGet('sync');
+  const headers = { 'Content-Type': 'application/json', apikey: cfg.key };
+  if (!cfg.key.startsWith('sb_')) headers.Authorization = 'Bearer ' + cfg.key;
+  const res = await fetch(`${cfg.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers, body: JSON.stringify({ p_secret: share.secret, ...body }) });
+  if (!res.ok) {
+    const e = await res.json().catch(() => ({}));
+    if (e.message === 'bad secret') throw new Error('同步碼不對。請貼上另一支手機傳來的整段設定');
+    if (res.status === 404) throw new Error('資料庫還沒建好，請先執行 SQL');
+    if (res.status === 401) throw new Error('金鑰不正確');
+    throw new Error(e.message || `伺服器回應 ${res.status}`);
+  }
+  return res.json();
+}
+export async function connect(url, key, code) {
+  url = url.trim().replace(/\/+$/, '').replace(/\/rest\/v1$/, '');
+  if (!/^https:\/\//.test(url)) throw new Error('網址要以 https:// 開頭');
+  const old = await kvGet('sync'), oldKey = await kvGet('skey');
+  const k = code ? un64(code) : oldKey || crypto.getRandomValues(new Uint8Array(64)); if (k.length !== 64) throw new Error('同步碼不完整');
+  await kvSet('skey', k); share = await split(k);
+  await kvSet('sync', { url, key: key.trim() });
+  try { await rpc('trip_pull', { p_since: 9e15 }); } catch (e) { await kvSet('sync', old); await kvSet('skey', oldKey); throw e instanceof TypeError ? new Error('連不上這個網址') : e; }
+  await kvSet('rev', 0);
+  for (const [id, r] of rows) { r.dirty = true; await tx('rows', 'readwrite', s => s.put(r, id)); }
+  await sync();
+}
+async function pushAll() {
+  const small = [], big = [];
+  for (const [id, r] of rows) if (r.dirty) (r.kind === 'blob' && !r.data.deleted ? big : small).push([id, r]);
+  const done = async sent => { for (const [id, r] of sent) if (rows.get(id) === r) { r.dirty = false; await tx('rows', 'readwrite', s => s.put(r, id)); } };
+  for (let i = 0; i < small.length; i += 100) {
+    const part = small.slice(i, i + 100);
+    await rpc('trip_push', { p_rows: await Promise.all(part.map(async ([id, r]) => ({ id, kind: r.kind, t: r.t, data: await seal(enc.encode(JSON.stringify(r.data))) }))) });
+    await done(part);
+  }
+  for (const [id, r] of big) {
+    const blob = await blobGet(id.slice(5));
+    if (blob) await rpc('trip_push', { p_rows: [{ id, kind: 'blob', t: r.t, data: await seal(new Uint8Array(await blob.arrayBuffer())) }] });
+    await done([[id, r]]);
+  }
+}
+async function pullAll() {
+  let since = await kvGet('rev') || 0, changed = false;
+  for (;;) {
+    const got = await rpc('trip_pull', { p_since: since });
+    for (const g of got) {
+      const mine = rows.get(g.id);
+      if (!mine || g.t > mine.t) {
+        const data = g.kind === 'blob' ? { remote: true } : JSON.parse(dec.decode(await unseal(g.data)));
+        const row = { kind: g.kind, data, t: g.t, dirty: false };
+        rows.set(g.id, row); await tx('rows', 'readwrite', s => s.put(row, g.id)); changed = true;
+      }
+      since = g.rev;
+    }
+    if (got.length) await kvSet('rev', since);
+    if (got.length < 400) break;
+  }
+  if (changed) emit();
+  let fetched = 0;
+  for (const p of list('photo')) {
+    if (await blobGet(p.id)) continue;
+    const s = await rpc('trip_get', { p_id: 'blob:' + p.id });
+    if (!s) continue;
+    try { const u = await unseal(s); if (u.length > 100) { await tx('blobs', 'readwrite', st => st.put(new Blob([u], { type: 'image/jpeg' }), p.id)); if (++fetched % 4 === 0) emit(); } } catch { /* 對方剛刪除 */ }
+  }
+  if (fetched) emit();
+}
+export async function sync() {
+  if (!keys || !share || !await kvGet('sync')) return;
+  syncState.on = true;
+  if (syncing) { again = true; return syncing; }
+  syncing = (async () => {
+    try { do { again = false; await pushAll(); await pullAll(); } while (again); syncState.msg = '已同步'; syncState.at = Date.now(); }
+    catch (e) { syncState.msg = e instanceof TypeError ? '目前離線，連線後會自動同步' : '同步失敗：' + e.message; }
+    syncing = null; dispatchEvent(new Event('syncstate'));
+  })();
+  return syncing;
+}
+export const syncConfig = () => kvGet('sync');

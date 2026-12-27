@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>旅行地圖</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b1a26">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="旅行地圖">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="vendor/photoswipe.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map" aria-label="衛星地圖"></div>
+<div id="vig"></div>
+<div id="hud" hidden>
+  <button id="back" type="button" hidden>回全圖</button>
+  <button id="whole" type="button" hidden>看當天全程</button>
+</div>
+<div id="tools" hidden>
+  <button id="help" type="button" aria-label="使用教學">?</button>
+  <button id="gear" type="button">設定</button>
+</div>
+<p id="cloud"></p>
+
+<form id="gate" hidden>
+  <h1>旅行地圖</h1>
+  <label for="pw">輸入密碼開啟行程</label>
+  <div class="row"><input id="pw" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="go"><button type="submit">開啟</button></div>
+  <p id="gate-msg" role="alert"></p>
+</form>
+
+<section id="hero" aria-live="polite"></section>
+<section id="sheet" hidden>
+  <button id="grip" type="button" aria-label="展開或收合行程"></button>
+  <div id="sheet-body"></div>
+</section>
+
+<main id="page" hidden></main>
+
+<nav id="tabs" hidden>
+  <button data-tab="map" aria-current="page">地圖</button>
+  <button data-tab="move">交通</button>
+  <button data-tab="stay">住宿美食</button>
+  <button data-tab="photo">相簿</button>
+  <button data-tab="budget">預算</button>
+</nav>
+
+<dialog id="dlg"></dialog>
+<div id="load" role="status"></div>
+<input id="picker" type="file" accept="image/*" tabindex="-1" aria-hidden="true">
+<div id="toast" role="status"></div>
+<script src="vendor/maplibre-gl.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
