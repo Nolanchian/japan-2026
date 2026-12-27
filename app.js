@@ -574,6 +574,7 @@ document.addEventListener('click', async e => {
     case 'insert': return tour?.practice ? tour.practice(d) : stopDlg({ day: +d.day, time: d.time });
     case 'marks': return marksDlg();
     case 'railnote': return openDlg(Rail.note());
+    case 'cars': return openDlg(Rail.cars());
     case 'compare': return compareDlg(d.id);
     case 'shift': return shiftDlg(d.day ? +d.day : S.items().find(x => x.id === d.id).day, d.id);
     case 'edit': return stopDlg(S.items().find(x => x.id === d.id));
