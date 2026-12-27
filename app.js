@@ -1,4 +1,5 @@
 import * as P from './place.js';
+import { LANDMARKS, PHOTOS, sticker } from './landmarks.js';
 import * as M from './map.js';
 import * as S from './store.js';
 import * as W from './weather.js';
@@ -195,13 +196,13 @@ function hud() {
 /* ---- 過場：廢話加冷知識 ---- */
 const factNo = {}; let saying = 0, hush = () => {};
 const nextFact = c => { const l = trip.facts[c]; factNo[c] = ((factNo[c] ?? Math.floor(Math.random() * l.length)) + 1) % l.length; return l[factNo[c]]; };
-function say(quip, city) { // 回傳收尾函式；落地後多留一下讓人讀完
+function say(quip, city, min = 5200) { // 回傳收尾函式；落地後多留一下讓人讀完
   const el = $('#load'), id = ++saying, f = nextFact(city), q = [...trip.quips[quip]].sort(() => Math.random() - 0.5); let i = 0;
   el.innerHTML = `<b></b><p>${esc(f.t)}</p>`; const b = $('b', el), turn = () => { b.textContent = q[i++ % q.length]; b.style.animation = 'none'; void b.offsetWidth; b.style.animation = ''; };
   hush(); turn(); el.classList.add('on'); document.body.classList.add('busy'); // busy：過場時地圖上不放其他字
   let gone; const over = new Promise(ok => { gone = ok; });
   const t = setInterval(turn, 1700), t0 = Date.now(), hide = () => { clearInterval(t); gone(); if (id === saying) { el.classList.remove('on'); document.body.classList.remove('busy'); M.tidy(); } }; hush = hide; el.onclick = hide;
-  return () => { setTimeout(hide, Math.max(900, 5200 - (Date.now() - t0))); return over; };
+  return () => { setTimeout(hide, Math.max(900, min - (Date.now() - t0))); return over; };
 }
 
 async function goRegion(first) {
@@ -261,7 +262,7 @@ const PAGES = {
       ${ex.length ? `<h3>結算</h3><p class="owe">${due.net ? `<span><b>${esc(nameOf(due.net > 0 ? 'b' : 'a'))}</b> 給 <b>${esc(nameOf(due.net > 0 ? 'a' : 'b'))}</b></span><strong>${ntd(Math.abs(due.net))}</strong><button type="button" data-act="settle">已還</button>` : '<span>互不相欠</span>'}</p>${due.blank ? `<p class="hint">${due.blank} 筆還沒寫誰付的，沒有算進來。</p>` : ''}
       <h3>記帳</h3><div class="exp">${trip.days.filter(d => ex.some(e => e.day === d.n)).reverse().map(d => `<h4>${md(d)} 週${d.wd}</h4><ul>${ex.filter(e => e.day === d.n).map(line).join('')}</ul>`).join('')}</div>` : ''}
       <details class="more"><summary>每天花多少</summary><ul class="exp">${trip.days.map(d => `<li><span>${md(d)} 週${d.wd}</span><strong>${ntd(b.byDay[d.n])}</strong></li>`).join('')}</ul></details>
-      <details class="more"><summary>匯率與預算設定</summary><form class="fields" data-form="caps"><label>1 日圓換多少台幣<input name="rate" inputmode="decimal" value="${b.r}"></label><label>吃喝預算（每人 NT$）<input name="eat" inputmode="numeric" value="${b.rows[3].cap || ''}"></label><label>玩樂購物預算（每人 NT$）<input name="fun" inputmode="numeric" value="${b.rows[4].cap || ''}"></label>${named() ? `<label>第一個人的名字<input name="na" maxlength="12" value="${esc(nameOf('a'))}"></label><label>第二個人的名字<input name="nb" maxlength="12" value="${esc(nameOf('b'))}"></label><label>這支手機是誰的<select name="me"><option value="a">${esc(nameOf('a'))}</option><option value="b" ${meIs() === 'b' ? 'selected' : ''}>${esc(nameOf('b'))}</option></select></label>` : ''}<button type="submit">儲存設定</button></form></details>
+      <details class="more"><summary>匯率與預算設定</summary><form class="fields" data-form="caps"><label>1 日圓換多少台幣<input name="rate" inputmode="decimal" value="${b.r}"></label><label>吃喝預算（每人 NT$）<input name="eat" inputmode="numeric" value="${b.rows[3].cap || ''}"></label><label>玩樂購物預算（每人 NT$）<input name="fun" inputmode="numeric" value="${b.rows[4].cap || ''}"></label>${named() ? `<label>第一個人的名字<input name="na" maxlength="12" value="${esc(nameOf('a'))}"></label><label>第二個人的名字<input name="nb" maxlength="12" value="${esc(nameOf('b'))}"></label><label>這台裝置是誰在用<select name="me"><option value="a">${esc(nameOf('a'))}</option><option value="b" ${meIs() === 'b' ? 'selected' : ''}>${esc(nameOf('b'))}</option></select></label>` : ''}<button type="submit">儲存設定</button></form></details>
       <details class="more"><summary>已付款明細</summary><ul class="exp">${trip.budget.flights.map(f => `<li><span><b>${esc(f[0])}</b><em>兩人</em></span><strong>${ntd(f[1])}</strong></li>`).join('')}${trip.stays.map(s => `<li><span><b>${esc(s.name)}</b><em>${s.date}</em></span><strong>${ntd(s.twd)}</strong></li>`).join('')}<li><span><b>四國租車</b><em>兩人，${trip.carDate}</em></span><strong>${ntd(trip.budget.car)}</strong></li></ul></details>`;
   },
 };
@@ -421,7 +422,7 @@ function addLegDlg() {
 async function askWho(then) { // 第一次記帳先問名字；另一支手機已經填過的話，只問這支是誰的
   if (!named() && await S.syncConfig()) await Promise.race([S.sync(), wait(5000)]);
   if (named() && meIs()) return then();
-  if (named()) openDlg(`<h2>這支手機是誰的</h2><p>之後你加的行程和照片會標上名字，記帳也會先選好你。</p><div class="types two">${['a', 'b'].map((k, i) => `<label><input type="radio" name="me" value="${k}" ${i ? '' : 'checked'}><span>${esc(nameOf(k))}</span></label>`).join('')}</div><button type="submit" class="go">繼續</button>`, f => { meSet(f.get('me')); dlg.close(); then(); });
+  if (named()) openDlg(`<h2>現在是誰在用</h2><p>之後你加的行程和照片會標上名字，記帳也會先選好你。</p><div class="types two">${['a', 'b'].map((k, i) => `<label><input type="radio" name="me" value="${k}" ${i ? '' : 'checked'}><span>${esc(nameOf(k))}</span></label>`).join('')}</div><button type="submit" class="go">繼續</button>`, f => { meSet(f.get('me')); dlg.close(); then(); });
   else openDlg(`<h2>先填兩個人的名字</h2><p>只要填一次，另一支手機同步後會看到一樣的名字。</p><div class="fields"><label>你的名字<input name="na" required maxlength="12"></label><label>另一個人的名字<input name="nb" required maxlength="12"></label></div><button type="submit" class="go">繼續</button>`, async f => { const [x, y] = [f.get('na').trim(), f.get('nb').trim()]; if (!x || !y) return toast('兩個名字都要填'); meSet('a'); await S.patchAll([['set_na', 'set', { v: x }], ['set_nb', 'set', { v: y }]]); then(); });
 }
 const CATS = [['eat', '吃喝', 'eat'], ['fun', '玩樂購物', 'shop'], ['move', '交通', 'train'], ['pre', '機票住宿', 'plane']];
@@ -470,7 +471,8 @@ async function photoView(id) {
 /* ---- 說明：教學與放到 iPhone 桌面 ---- */
 const ua = navigator.userAgent, isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const inApp = /Line\/|FBAN|FBAV|Instagram|CriOS|FxiOS|EdgiOS/.test(ua);
-function helpDlg() { openDlg(`<h2>需要什麼</h2><ul class="menu"><li><button type="button" data-act="tour">怎麼用這個地圖</button></li><li><button type="button" data-act="install">放到 iPhone 桌面</button></li></ul>`); }
+function helpDlg() { openDlg(`<h2>需要什麼</h2><ul class="menu"><li><button type="button" data-act="tour">怎麼用這個地圖</button></li><li><button type="button" data-act="install">放到 iPhone 桌面</button></li><li><button type="button" data-act="marks">地標有哪些、照片是誰拍的</button></li></ul>`); }
+function marksDlg() { openDlg(`<h2>地圖上的地標</h2><p>照片來自 Wikimedia Commons，只裁下建築本身。</p><ul class="lic">${LANDMARKS.map(l => { const p = PHOTOS[l.name]; return `<li><b>${esc(l.name)}</b>${p ? `<br><a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(p.t.replace(/ /g, '_'))}" target="_blank" rel="noopener">${esc(p.by)}</a>，${esc(p.lic)}` : ''}</li>`; }).join('')}</ul>`); }
 const SH = { dots: '<circle cx="40" cy="40" r="26"/><path d="M29 40h.01M40 40h.01M51 40h.01" stroke-width="5"/>', share: '<path d="M28 34h-6v32h36V34h-6M40 50V14M29 24l11-11 11 11"/>', add: '<rect x="16" y="16" width="48" height="48" rx="11"/><path d="M40 29v22M29 40h22"/>' };
 function installDlg() {
   const step = (art, t, d) => `<li>${art}<div><b>${t}</b><p>${d}</p></div></li>`, svg = k => `<svg viewBox="0 0 80 80" aria-hidden="true">${SH[k]}</svg>`;
@@ -480,12 +482,13 @@ function installDlg() {
 async function settingsDlg() {
   const cfg = await S.syncConfig();
   openDlg(`<h2>設定</h2><label class="check"><input type="checkbox" data-pref="snow" ${pref('snow') ? 'checked' : ''}>地圖上飄雪</label><label class="check"><input type="checkbox" data-pref="relief" ${pref('relief') ? 'checked' : ''}>立體地形（手機發燙時可關掉）</label>
-    <h3>兩支手機同步</h3>${cfg ? `<p>${esc(S.syncState.msg)}</p><div class="acts"><button type="button" data-act="syncnow">立刻同步</button><button type="button" data-act="sharesync">把設定傳給另一支手機</button></div>` : `
-    <details class="more" open><summary>這是第一支手機</summary><ol><li>到 <a href="https://supabase.com/dashboard" target="_blank" rel="noopener">Supabase</a> 註冊，建立免費專案</li><li>打開 SQL Editor，貼上並執行 <button type="button" data-act="copysql">複製 SQL</button></li><li>從專案的 API 設定複製網址和公開金鑰，貼到下面</li></ol>
+    <h3>同步</h3>${cfg ? `<p>${esc(S.syncState.msg)}</p><div class="acts"><button type="button" data-act="syncnow">立刻同步</button><button type="button" data-act="sharesync">把設定傳給另一支手機或電腦</button></div>` : `
+    <details class="more"${matchMedia('(pointer: coarse)').matches ? ' open' : ''}><summary>這是第二支手機</summary><div class="fields"><label>貼上第一支手機傳來的整段文字<textarea name="paste" rows="4" autocapitalize="none"></textarea></label></div></details>
+    <details class="more"${matchMedia('(pointer: coarse)').matches ? '' : ' open'}><summary>這是電腦</summary><div class="fields"><label>貼上第一支手機傳來的整段文字<textarea name="paste" rows="4" autocapitalize="none"></textarea></label></div></details>
+    <details class="more"><summary>這是第一支手機</summary><ol><li>到 <a href="https://supabase.com/dashboard" target="_blank" rel="noopener">Supabase</a> 註冊，建立免費專案</li><li>打開 SQL Editor，貼上並執行 <button type="button" data-act="copysql">複製 SQL</button></li><li>從專案的 API 設定複製網址和公開金鑰，貼到下面</li></ol>
     <div class="fields"><label>專案網址<input name="url" placeholder="https://xxxx.supabase.co" autocapitalize="none"></label><label>公開金鑰（publishable 或 anon）<input name="key" autocapitalize="none"></label></div></details>
-    <details class="more"><summary>這是第二支手機</summary><div class="fields"><label>貼上第一支手機傳來的整段文字<textarea name="paste" rows="4" autocapitalize="none"></textarea></label></div></details>
     <p role="alert" class="err"></p><button type="submit" class="go">連線</button>`}${wxNote()}`,
-    async f => { const err = $('.err', dlg), t = f.get('paste')?.trim() || ''; err.textContent = '連線中'; try {
+    async f => { const err = $('.err', dlg), t = f.getAll('paste').map(x => x.trim()).find(Boolean) || ''; err.textContent = '連線中'; try {
       const g = k => new RegExp(k + '：(\\S+)').exec(t)?.[1], url = t ? g('專案網址') : f.get('url'), key = t ? g('公開金鑰') : f.get('key');
       if (!url || !key || (t && !g('同步碼'))) throw new Error(t ? '這段文字不完整，請整段重新複製' : '網址和金鑰都要填'); if (/service_role|sb_secret/.test(key)) throw new Error('這是秘密金鑰，請改用公開金鑰');
       await S.connect(url, key, t ? g('同步碼') : ''); dlg.close(); toast(S.syncState.msg); } catch (e) { err.textContent = e.message; } });
@@ -522,6 +525,7 @@ document.addEventListener('click', async e => {
     // 選擇器固定放在畫面外層，挑照片期間畫面重畫也不會把它換掉
     case 'pick': { const i = $('#picker'); i.value = ''; i.dataset.day = d.day; i.dataset.stay = d.stay || ''; i.dataset.ref = d.ref || ''; i.dataset.item = d.item || ''; i.multiple = !d.stay; return i.click(); }
     case 'insert': return tour?.practice ? tour.practice(d) : stopDlg({ day: +d.day, time: d.time });
+    case 'marks': return marksDlg();
     case 'compare': return compareDlg(d.id);
     case 'shift': return shiftDlg(d.day ? +d.day : S.items().find(x => x.id === d.id).day, d.id);
     case 'edit': return stopDlg(S.items().find(x => x.id === d.id));
@@ -615,13 +619,24 @@ async function startTour(manual) {
 }
 
 /* ---- 啟動 ---- */
+/* 開場：鑽進桃園跑道上的飛機，起飛，兩秒到關西。一天只演一次，之後打開直接到地圖 */
+const flownKey = 'flown', flown = () => { try { return localStorage.getItem(flownKey) === todayStr(); } catch { return true; } };
+const planeArt = sticker({ name: '關西機場' }, 420);
+async function takeoff() {
+  const art = await Promise.race([planeArt, wait(1500)]); if (!art || M.calm) return goRegion(1200);
+  try { localStorage.setItem(flownKey, todayStr()); } catch { /* 無痕模式 */ }
+  const el = document.createElement('div'); el.id = 'plane'; el.innerHTML = `<i></i><img src="${art}" alt=""><p>${esc(trip.quips.start[Math.floor(Math.random() * trip.quips.start.length)])}</p>`; document.body.append(el); document.body.classList.add('airborne');
+  const to = c => { void el.offsetWidth; el.className = c; };
+  to('near'); await M.toRunway(); to('near roll'); await wait(850); to('near up'); await wait(150); await goRegion(2000); to('near up gone'); document.body.classList.remove('airborne'); setTimeout(() => el.remove(), 700);
+}
 async function enter(t) {
-  trip = t; document.body.dataset.tab = 'map'; const landed = say('start', t.cities[Math.floor(Math.random() * t.cities.length)].id); await mapReady; $('#gate').hidden = true; document.title = trip.title;
+  trip = t; document.body.dataset.tab = 'map'; const any = () => t.cities[Math.floor(Math.random() * t.cities.length)].id;
+  let talk; const late = setTimeout(() => { if ($('#gate').hidden) talk = say('start', any(), 2600); }, 700); await mapReady; clearTimeout(late); if (talk) await talk(); $('#gate').hidden = true; document.title = trip.title;
   for (const id of ['sheet', 'tabs', 'tools']) $('#' + id).hidden = false; setSnap('peek');
-  M.setTrip(t); S.onChange(refresh); hud(); W.load(t.days, refresh); await goRegion(true);
-  // 地形和圖磚在落地後才載，會頓一下，所以廢話留到地圖穩下來才收
-  await M.quiet(4000); if (await M.tune()) { document.body.classList.add('lite'); Snow.toggle(false); }
-  const read = landed();
+  M.setTrip(t); S.onChange(refresh); hud(); W.load(t.days, refresh); await (flown() ? goRegion(1100) : takeoff());
+  // 落地後才載地形，會頓一下：半秒內好了就直接用，沒好才講廢話等它
+  const slow = s => { if (s) { document.body.classList.add('lite'); Snow.toggle(false); } }, still = M.quiet(4000); let read = Promise.resolve();
+  if (await Promise.race([still.then(() => 0), wait(600).then(() => 1)])) { const landed = say('start', any(), 4200); await still; slow(await M.tune()); read = landed(); } else M.tune().then(slow);
   const today = trip.days.find(d => d.date === todayStr()); if (today && view.level === 'region' && tab === 'map' && !tour) goCity(today.city, today.n);
   setInterval(() => document.visibilityState === 'visible' && W.load(t.days, refresh), 36e5);
   S.sync(); setInterval(() => document.visibilityState === 'visible' && S.sync(), 45000);
@@ -640,6 +655,7 @@ const settled = async () => { scrollTo(0, 0); let h = -1, same = 0; for (let i =
 navigator.serviceWorker?.register('sw.js'); Snow.start(pref('snow')); Snow.clouds();
 const mapReady = M.initMap({ onLost: () => tab === 'map' && !document.body.hasAttribute('data-over') && goRegion(), onZoomOut: () => tab === 'map' && view.level !== 'region' && goRegion(), onZoomIn: id => tab === 'map' && view.level === 'region' && !document.body.hasAttribute('data-over') && goCity(id), onAlt: (leg, opt) => legDlg(leg, opt), onCity: id => view.level === 'region' && goCity(id), onStop: id => id && stopView(id), onMark: name => toast(name, 1800) }).then(d => { $('#cloud').textContent = d ? `NASA 衛星雲圖，${+d.slice(5, 7)}/${+d.slice(8)} 拍攝` : ''; });
 mapReady.then(() => pref('relief') || M.setRelief(false));
+if (!flown()) mapReady.then(M.warm);
 const saved = await S.resume();
 if (saved) enter(saved);
 else {

@@ -228,3 +228,15 @@ body:not([data-level=region]) .sign { transition: none; }
 body[data-tab=map] :is(#hud, #tools) button { color: #fff; text-shadow: 0 0 4px var(--halo), 0 0 10px var(--halo), 0 1px 3px var(--halo); } body[data-tab=map] #help::before { filter: drop-shadow(0 0 2px var(--halo)) drop-shadow(0 0 5px rgb(20 34 44 / .6)); }
 .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) { background: none; } .maplibregl-compact:not(.maplibregl-compact-show) .maplibregl-ctrl-attrib-button { filter: invert(1) drop-shadow(0 0 3px var(--halo)); opacity: .9; }
 @media (min-width: 900px) { body[data-tab=map]:is([data-level=city], [data-level=day], [data-over]) #hud button { color: var(--ink); text-shadow: none; } } /* 桌面版左上在淺色面板上 */
+
+.mark.photo { display: grid; place-items: end center; } .mark.off.photo { display: none; } .mark.photo img { max-width: 100%; max-height: 100%; filter: drop-shadow(0 2px 3px rgb(20 34 44 / .45)); }
+.lic li { padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.5; } .lic a { text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 4px; }
+
+/* 起飛開場 */
+.airborne :is(#hero, #sheet, #tabs, #tools, #hud, #snow, #cloud, .sign) { opacity: 0 !important; pointer-events: none; } :is(#tabs, #tools, #sheet) { transition-property: opacity, height, transform; transition-duration: .45s; }
+#plane { position: fixed; inset: 0; z-index: 8; pointer-events: none; display: grid; place-items: center; } #plane img { grid-area: 1 / 1; width: min(62vw, 340px); transform: translate(-6px, 10px) rotate(-6deg) scale(.04); transition: transform 1.7s cubic-bezier(.5, 0, .2, 1), opacity .5s; } #plane i { grid-area: 1 / 1; width: min(46vw, 250px); height: 16px; border-radius: 50%; background: rgb(20 34 44 / .5); filter: blur(7px); transform: translate(-6px, 44px) scale(.04); transition: transform 1.7s cubic-bezier(.5, 0, .2, 1), opacity .9s; }
+#plane p { position: absolute; left: 0; right: 0; bottom: 17vh; text-align: center; font: 700 22px/1.5 var(--ming); color: #fff; text-shadow: 0 0 6px var(--halo), 0 0 18px var(--halo); }
+#plane.near img { transform: translate(-13vw, 14px) rotate(-6deg) scale(.8); } #plane.near i { transform: translate(-13vw, 52px) rotate(-6deg) scale(.8); }
+#plane.roll img { transform: translate(5vw, 0) rotate(-8deg) scale(.92); transition: transform .85s cubic-bezier(.6, 0, 1, .7); } #plane.roll i { transform: translate(5vw, 46px) rotate(-6deg) scale(.9); transition: transform .85s cubic-bezier(.6, 0, 1, .7); }
+#plane.up img { transform: translate(3vw, -9vh) rotate(-19deg) scale(1); transition: transform 1s cubic-bezier(.2, .6, .3, 1), opacity .5s; } #plane.up i { transform: translate(-6vw, 20vh) scale(.5); opacity: 0; transition: transform 1s, opacity .5s; }
+#plane.gone img { transform: translate(38vw, -34vh) rotate(-14deg) scale(.12); opacity: 0; transition: transform .7s cubic-bezier(.5, 0, .8, .5), opacity .6s .1s; } #plane.gone p { opacity: 0; transition: opacity .4s; }

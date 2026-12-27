@@ -1,10 +1,11 @@
-import { LANDMARKS, draw } from './landmarks.js';
+import { LANDMARKS, draw, sticker } from './landmarks.js';
 // 地圖：衛星雲圖 → 關西四國 → 城市 → 當日路線
 const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/';
+const TW = 'https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}', RUNWAY = [121.2381, 25.0719];
 const REGION = [[132.15, 33.0], [135.75, 35.0]];
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const setLevel = l => { level = l; document.body.dataset.level = l; };
-let map, trip, hooks, cityPins = [], stopPins = [], frame = 0, pad = 0, landed = 6, flight = 0, turn = 0, ready, level = 'world';
+let map, trip, hooks, cityPins = [], stopPins = [], frame = 0, pad = 0, landed = 6, home = null, flight = 0, turn = 0, ready, level = 'world';
 export const getLevel = () => level;
 
 const pathCache = {};
@@ -45,6 +46,7 @@ export async function initMap(h) {
       version: 8, projection: { type: 'globe' },
       sources: {
         photo: { type: 'raster', tileSize: 256, minzoom: 2, maxzoom: 18, tiles: ['https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg'], attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">國土地理院 全國最新照片</a>' },
+        tw: { type: 'raster', tileSize: 256, minzoom: 11, maxzoom: 17, bounds: [121.0, 24.95, 121.45, 25.2], tiles: [TW], attribution: '<a href="https://maps.nlsc.gov.tw/" target="_blank" rel="noopener">內政部國土測繪中心</a>' }, // 只用在桃園機場起飛那一段
         blue: { type: 'raster', tileSize: 256, maxzoom: 8, tiles: [`${GIBS}BlueMarble_NextGeneration/default/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg`] },
         clouds: { type: 'raster', tileSize: 256, ...clouds, attribution: 'NASA EOSDIS GIBS' },
         shade: { type: 'raster-dem', tiles: ['https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'], encoding: 'terrarium', tileSize: 512, maxzoom: 12 },
@@ -56,6 +58,7 @@ export async function initMap(h) {
       layers: [
         { id: 'sea', type: 'background', paint: { 'background-color': '#8fb4cc' } },
 { id: 'photo', type: 'raster', source: 'photo', paint: { 'raster-saturation': ['interpolate', ['linear'], ['zoom'], 5, -0.05, 11, -0.18], 'raster-contrast': 0.12, 'raster-brightness-min': ['interpolate', ['linear'], ['zoom'], 6, 0.07, 9, 0] } },
+        { id: 'tw', type: 'raster', source: 'tw', minzoom: 9, paint: { 'raster-saturation': -0.05, 'raster-brightness-min': 0.06 } },
         { id: 'blue', type: 'raster', source: 'blue', maxzoom: 9.2, paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 7.4, 1, 9, 0], 'raster-saturation': 0.3, 'raster-contrast': 0.05, 'raster-brightness-min': 0.22 } },
         { id: 'relief', type: 'hillshade', source: 'shade', paint: { 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 4, 0.15, 5.6, 1, 8, 0.75, 12, 0.35, 15, 0.1], 'hillshade-shadow-color': '#1d4a55', 'hillshade-highlight-color': '#fff6e2', 'hillshade-accent-color': '#4a6b4a', 'hillshade-illumination-direction': 315 } },
         { id: 'tint', type: 'background', paint: { 'background-color': '#63c4c0', 'background-opacity': ['interpolate', ['linear'], ['zoom'], 3.6, 0, 5.2, 0.5, 9, 0.12, 13, 0.02] } }, // 照片裡的海水綠
@@ -93,7 +96,7 @@ export async function initMap(h) {
     else if (level !== 'world' && z < Math.min(landed - 0.9, Math.max(9, landed - 3))) hooks.onZoomOut();
   };
   for (const ev of ['wheel', 'touchstart', 'touchmove', 'mousedown']) map.getCanvasContainer().addEventListener(ev, () => { touched = true; }, { passive: true });
-  map.on('dragstart', () => { reframe = null; });
+  map.on('dragstart', () => { reframe = null; }); map.on('moveend', spring);
   map.on('zoom', () => { if (trip && touched && !document.body.classList.contains('moving')) { reframe = null; // 地形載入也會改縮放值，只認手剛碰過的
     clearTimeout(settle); settle = setTimeout(decide, 260); } });
   map.on('zoom', () => { document.body.classList.toggle('far', map.getZoom() < 4.6); });
@@ -146,10 +149,23 @@ export async function refit() {
   if (reframe && framed !== size() && !document.body.classList.contains('aiming')) await reframe();
 }
 function fly(o) {
-  map.stop(); landed = o.zoom; touched = false;
+  map.stop(); map.setMinZoom(0); landed = o.zoom; touched = false; home = maplibregl.LngLat.convert(o.center);
   if (calm) { map.jumpTo(o); return Promise.resolve(); }
   return new Promise(ok => { const id = ++flight, done = () => { clearTimeout(t); if (id === flight) { document.body.classList.remove('moving'); tidy(); } ok(); }, t = setTimeout(done, o.duration + 400); map.once('moveend', done); document.body.classList.add('moving'); map.flyTo({ ...o, essential: true }); });
 }
+
+// 滑太遠就彈回來：全圖留在關西四國附近，城市留在那個城市附近
+function spring() {
+  if (!touched || !home || level === 'world' || document.body.matches('.moving, .aiming') || map.isZooming()) return;
+  const c = map.getCenter(), w = innerWidth / (512 * 2 ** landed) * 360, rx = level === 'region' ? 2.4 : Math.max(0.25, w * 0.8), ry = level === 'region' ? 1.6 : rx, to = [Math.max(home.lng - rx, Math.min(home.lng + rx, c.lng)), Math.max(home.lat - ry, Math.min(home.lat + ry, c.lat))];
+  if (Math.abs(to[0] - c.lng) + Math.abs(to[1] - c.lat) > 0.002) map.easeTo({ center: to, duration: 420 });
+}
+/* ---- 開場：鑽進桃園機場跑道上的飛機 ---- */
+export function warm() { // 使用者打密碼時先把跑道的空照圖抓好
+  const z = 15, n = 2 ** z, x = Math.floor((RUNWAY[0] + 180) / 360 * n), y = Math.floor((1 - Math.asinh(Math.tan(RUNWAY[1] * Math.PI / 180)) / Math.PI) / 2 * n);
+  for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) fetch(TW.replace('{z}', z).replace('{x}', x + i).replace('{y}', y + j)).catch(() => {});
+}
+export async function toRunway() { setLevel('world'); mountains(false); await fly({ center: RUNWAY, zoom: 14.4, pitch: 48, bearing: -25, duration: 1700, curve: 1.25 }); }
 
 export function setTrip(t) {
   trip = t;
@@ -233,14 +249,14 @@ function dodge() {
 }
 export const tidy = () => { if (map) { dodge(); declutter(); } };
 // 地標：讓路給行程數字和按鈕；最多只挪 20 像素左右，挪太遠方位就不準了，寧可先藏，放大後再出現
-let markPins; const key = new Set(['大阪城', '通天閣', '神戶港塔', '六甲山', '高松城', '松山城', '高知城']); // 代表地標可以多挪一點
+let markPins; const key = new Set(['大阪城', '通天閣', '神戶港塔', '六甲花園露台', '高松城', '松山城', '高知城']); // 代表地標可以多挪一點
 function marks() {
   if (level !== 'city' && level !== 'day') return [];
   markPins ||= LANDMARKS.map(l => {
-    const el = document.createElement('button'); el.type = 'button'; el.className = 'mark off'; el.setAttribute('aria-label', l.name); el.innerHTML = draw(l.art); el.onclick = e => { e.stopPropagation(); hooks.onMark(l.name); };
+    const el = document.createElement('button'); el.type = 'button'; el.className = 'mark off'; el.setAttribute('aria-label', l.name); el.innerHTML = draw(l.art); sticker(l).then(u => { if (u) { el.innerHTML = `<img src="${u}" alt="">`; el.classList.add('photo'); } }); el.onclick = e => { e.stopPropagation(); hooks.onMark(l.name); };
     return Object.assign(new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(l.ll).addTo(map), { name: l.name });
   });
-  const S = (innerWidth < 900 ? 38 : 46) * (map.getZoom() < 11.6 ? 0.8 : 1), { clientWidth: W, clientHeight: H } = map.getContainer(), used = [...document.querySelectorAll('#hud, #tools, #sheet, #tabs, .stop:not(.under) b')].map(e => e.getBoundingClientRect()).filter(r => r.width), mine = [];
+  const S = (innerWidth < 900 ? 46 : 60) * (map.getZoom() < 11.6 ? 0.86 : 1), { clientWidth: W, clientHeight: H } = map.getContainer(), used = [...document.querySelectorAll('#hud, #tools, #sheet, #tabs, .stop:not(.under) b')].map(e => e.getBoundingClientRect()).filter(r => r.width), mine = [];
   for (const p of markPins) {
     const el = p.getElement(), c = map.project(p.getLngLat()); let at = null; el.style.width = el.style.height = S + 'px';
     if (c.x > -S && c.x < W + S && c.y > 0 && c.y < H + S) for (const [ox, oy] of [[0, 3], [0, -10], [-12, 0], [12, 0], [-19, 0], [19, 0], [-14, -12], [14, -12], [0, -22], ...(key.has(p.name) ? [[-27, 2], [27, 2], [0, -28], [-24, -14], [24, -14]] : [])]) {
@@ -253,7 +269,7 @@ function marks() {
   return mine;
 }
 // 進城市時一定要入鏡的地標，拿來認方位
-const ANCHOR = { osaka: ['大阪城'], kobe: ['神戶港塔'], kagawa: ['屋島', '高松城'], ehime: ['松山城', '道後溫泉本館'], kochi: ['高知城', '坂本龍馬像'] };
+const ANCHOR = { osaka: ['大阪城'], kobe: ['神戶港塔'], kagawa: ['屋島寺', '高松城'], ehime: ['松山城', '道後溫泉本館'], kochi: ['高知城', '坂本龍馬像'] };
 function declutter() {
   // 靠太近的數字互相推開
   const pos = stopPins.map(p => { const c = map.project(p.getLngLat()); return { x: c.x, y: c.y, ox: 0, oy: 0 }; });
@@ -271,8 +287,8 @@ export async function toWorld() { setLevel('world'); mountains(false); await fly
 export async function toRegion(all, first) {
   setLevel('region'); mountains(!first); setStops([]);
   drawRoute(all.filter(x => !['l1', 'l19'].includes(x.id)), false);
-  await flyBounds(REGION, { duration: first ? 4600 : 2400, curve: first ? 1.7 : 1.42, pitch: 42, bearing: -6 });
-  if (level === 'region') mountains(true);
+  await flyBounds(REGION, { duration: first === true ? 2000 : first || 2400, curve: 1.42, pitch: 42, bearing: -6 });
+  if (level === 'region') { mountains(true); map.setMinZoom(Math.max(1, landed - 0.8)); }
 }
 export function point(id) { cityPins.forEach(p => p.getElement().classList.toggle('on', p.getElement().dataset.city === id)); }
 export async function toCity(city, items, stops) {
