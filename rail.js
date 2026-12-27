@@ -65,15 +65,22 @@ export function note() {
   return `<h2>時間怎麼算的</h2><p>主要車站之間用時刻表上實際的發車和到站時間，中間的小站按距離分配，會有一兩分鐘的誤差。</p><p>轉一次車加 ${CHANGE} 分，站外走路轉車另外算。沒有算等車的時間，郊外的車有些 15 到 30 分才一班。</p>${est.length ? `<p>${esc(est.join('、'))}查不到完整時刻，是按距離和同類路線的速度估的。</p>` : ''}<p class="hint">時刻參考 NAVITIME、ジョルダン、駅探；車站資料來自 <a href="https://github.com/Seo-4d696b75/station_database" target="_blank" rel="noopener">station_database</a>（CC BY-SA 4.0）。</p>`;
 }
 function gestures(svg) {
-  const pts = new Map(); let moved = 0, gap = 0;
+  const pts = new Map(); let moved = 0, gap = 0, v = [0, 0], then = 0, glide = 0;
   const xy = e => { const r = svg.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }, spread = () => { const [a, b] = [...pts.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
-  svg.addEventListener('pointerdown', e => { if (!pts.size) moved = 0; pts.set(e.pointerId, xy(e)); if (pts.size === 2) { gap = spread(); moved = 99; } });
-  svg.addEventListener('pointermove', e => { const was = pts.get(e.pointerId); if (!was) return; const now = xy(e); const dx = now[0] - was[0], dy = now[1] - was[1];
-    if (pts.size === 1) { moved += Math.hypot(dx, dy); if (moved > 7) { if (!svg.hasPointerCapture(e.pointerId)) svg.setPointerCapture(e.pointerId); box.x += dx; box.y += dy; clamp(); place(); } pts.set(e.pointerId, now); }
-    else { pts.set(e.pointerId, now); const [a, b] = [...pts.values()], g = spread(); box.x += dx / 2; box.y += dy / 2; zoom((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, g / gap); gap = g; } });
-  const up = e => { if (!pts.delete(e.pointerId) || pts.size || moved > 7 || e.type !== 'pointerup') return; const [x, y] = xy(e), q = [(x - box.x) / box.k, (y - box.y) / box.k]; let m = 26 / Math.min(1, box.k), hit = null; // 手指粗，找最近的站
-    data[city].st.forEach((s, i) => { for (const p of s.p) { const l = Math.hypot(p[0] - q[0], p[1] - q[1]); if (l < m) { m = l; hit = i; } } const w = s.n.length * 11, a = s.t[2] === 'start' ? 0 : s.t[2] === 'end' ? w : w / 2; if (q[0] > s.t[0] - a - 4 && q[0] < s.t[0] - a + w + 4 && Math.abs(q[1] - s.t[1]) < 9 && m > 9) { m = 9; hit = i; } }); if (hit !== null && hit !== from) { from = hit; to = null; paint(); } };
-  svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+  svg.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button) return; e.preventDefault(); cancelAnimationFrame(glide); if (e.isPrimary) pts.clear(); // 第一根手指按下就重新算，不留上一次沒放乾淨的
+    try { svg.setPointerCapture(e.pointerId); } catch { /* 手指已經離開 */ } if (!pts.size) moved = 0; pts.set(e.pointerId, xy(e)); v = [0, 0]; then = e.timeStamp; if (pts.size === 2) { gap = spread(); moved = 99; }
+  });
+  svg.addEventListener('pointermove', e => { const was = pts.get(e.pointerId); if (!was) return; if (e.pointerType === 'mouse' && !e.buttons) return up(e); const now = xy(e), dx = now[0] - was[0], dy = now[1] - was[1]; pts.set(e.pointerId, now);
+    if (pts.size === 1) { moved += Math.hypot(dx, dy); if (moved > 7) { box.x += dx; box.y += dy; clamp(); place(); const dt = Math.max(1, e.timeStamp - then); v = [v[0] * 0.6 + dx / dt * 0.4, v[1] * 0.6 + dy / dt * 0.4]; } then = e.timeStamp; }
+    else if (pts.size === 2) { const [a, b] = [...pts.values()], g = spread(); box.x += dx / 2; box.y += dy / 2; zoom((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, g / (gap || g)); gap = g; } });
+  function up(e) {
+    if (!pts.delete(e.pointerId)) return; if (pts.size) { gap = 0; v = [0, 0]; return; }
+    if (moved > 7) { if (e.timeStamp - then < 60 && Math.hypot(...v) > 0.15 && !matchMedia('(prefers-reduced-motion: reduce)').matches) { let t0 = performance.now(); const fast = Math.min(1, 1.2 / Math.hypot(...v)); v = v.map(x => x * fast); const step = t => { const dt = Math.min(40, Math.max(0, t - t0)); t0 = t; box.x += v[0] * dt; box.y += v[1] * dt; const f = Math.exp(-dt / 220); v = [v[0] * f, v[1] * f]; clamp(); place(); if (Math.hypot(...v) > 0.02 && !pts.size) glide = requestAnimationFrame(step); }; glide = requestAnimationFrame(step); } return; }
+    if (e.type !== 'pointerup') return; const [x, y] = xy(e), q = [(x - box.x) / box.k, (y - box.y) / box.k]; let m = 26 / Math.min(1, box.k), hit = null; // 手指粗，找最近的站
+    data[city].st.forEach((s, i) => { for (const p of s.p) { const l = Math.hypot(p[0] - q[0], p[1] - q[1]); if (l < m) { m = l; hit = i; } } const w = s.n.length * 11, a = s.t[2] === 'start' ? 0 : s.t[2] === 'end' ? w : w / 2; if (q[0] > s.t[0] - a - 4 && q[0] < s.t[0] - a + w + 4 && Math.abs(q[1] - s.t[1]) < 9 && m > 9) { m = 9; hit = i; } }); if (hit !== null && hit !== from) { from = hit; to = null; paint(); }
+  }
+  for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) svg.addEventListener(k, up); addEventListener('blur', () => pts.clear()); svg.addEventListener('dragstart', e => e.preventDefault());
   svg.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = xy(e); if (e.ctrlKey || !e.deltaX && Math.abs(e.deltaY) >= 1) zoom(x, y, Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.0022))); else { box.x -= e.deltaX; box.y -= e.deltaY; clamp(); place(); } }, { passive: false });
 }
 export async function show(page, c) { // 換頁或同步重畫都不重建，圖停在原來的位置
