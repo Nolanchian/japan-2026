@@ -205,10 +205,10 @@ function say(quip, city, min = 5200) { // 回傳收尾函式；落地後多留�
   return () => { setTimeout(hide, Math.max(900, min - (Date.now() - t0))); return over; };
 }
 
-async function goRegion(first) {
+async function goRegion(first, stay) {
   if (!first && !goRegion.keep) hush(); goRegion.keep = false;
   view = { level: 'region', city: null, day: null }; document.body.dataset.level = 'region'; over(false); setSnap('peek'); hud(); hero(); syncPad(); renderSheet(); $('#sheet-body').scrollTop = 0;
-  await M.toRegion(S.items(), first);
+  if (stay) return M.here('region', S.items()); await M.toRegion(S.items(), first);
 }
 const toNow = () => { const b = $('#sheet-body'), n = $('.nx', b); if (n && dayOf(view.day).date === todayStr()) b.scrollTop = n.offsetTop - b.offsetTop - 90; };
 let arriving = Promise.resolve();
@@ -222,12 +222,13 @@ async function ride(from, to) {
   await M.drive(from.c, to.c, S.items(), yaw => { car.style.backgroundPositionY = `${Math.max(0, Math.min(12, Math.round((yaw + 14) / 4.5))) / 12 * 100}%`; }, () => cut);
   el.classList.remove('on'); setTimeout(() => el.remove(), 500); document.body.classList.remove('airborne'); return true;
 }
-async function goCity(id, day) {
-  if (document.body.classList.contains('airborne')) return; const from = lastCity && lastCity !== id && !tour ? cityOf(lastCity) : null; lastCity = id;
+async function goCity(id, day, stay) { // stay：使用者自己縮放到這裡，鏡頭不動
+  if (document.body.classList.contains('airborne')) return; const from = !stay && lastCity && lastCity !== id && !tour ? cityOf(lastCity) : null; lastCity = id;
   over(false); pickCity = cityOf(id); if (view.city === id) hush();
-  const c = cityOf(id), landed = view.city !== id && !from ? say(id, id) : null; view = { level: 'city', city: id, day: day || c.days[0] }; document.body.dataset.level = 'city'; setSnap('half'); syncPad(); hud(); renderSheet(); $('#sheet-body').scrollTop = 0;
+  const c = cityOf(id), landed = view.city !== id && !from && !stay ? say(id, id) : null; view = { level: 'city', city: id, day: day || c.days[0] }; document.body.dataset.level = 'city'; if (!stay) setSnap('half'); syncPad(); hud(); renderSheet(); $('#sheet-body').scrollTop = 0;
   toNow();
   dispatchEvent(new CustomEvent('tour', { detail: 'city' }));
+  if (stay) return M.here('city', S.items(view.day), stopsOf(view.day));
   if (from) { hush(); await ride(from, c); document.body.dataset.level = 'city'; if (view.city !== id || tab !== 'map') return; }
   await (arriving = M.toCity(c, S.items(view.day), stopsOf(view.day), from ? 1700 : 2500).then(() => M.quiet(2500)).then(() => landed?.()));
 }
@@ -677,7 +678,7 @@ dlg.addEventListener('close', () => setTimeout(() => { if (trip && !dlg.open) { 
 // 等鍵盤收完、畫面高度穩定再讓地圖起飛
 const settled = async () => { scrollTo(0, 0); let h = -1, same = 0; for (let i = 0; i < 14 && same < 3; i++) { const v = (visualViewport?.height || innerHeight) + innerHeight; same = v === h ? same + 1 : 0; h = v; await wait(80); } scrollTo(0, 0); };
 navigator.serviceWorker?.register('sw.js'); Snow.start(pref('snow')); Snow.clouds();
-const mapReady = M.initMap({ onLost: () => tab === 'map' && !document.body.hasAttribute('data-over') && goRegion(), onZoomOut: () => tab === 'map' && view.level !== 'region' && goRegion(), onZoomIn: id => tab === 'map' && view.level === 'region' && !document.body.hasAttribute('data-over') && goCity(id), onAlt: (leg, opt) => legDlg(leg, opt), onCity: id => view.level === 'region' && goCity(id), onStop: id => id && stopView(id), onMark: name => toast(name, 1800) }).then(d => { $('#cloud').textContent = d ? `NASA 衛星雲圖，${+d.slice(5, 7)}/${+d.slice(8)} 拍攝` : ''; });
+const mapReady = M.initMap({ onLost: () => tab === 'map' && !document.body.hasAttribute('data-over') && goRegion(), onZoomOut: () => tab === 'map' && view.level !== 'region' && goRegion(undefined, true), onZoomIn: id => tab === 'map' && view.level === 'region' && !document.body.hasAttribute('data-over') && goCity(id, undefined, true), onAlt: (leg, opt) => legDlg(leg, opt), onCity: id => view.level === 'region' && goCity(id), onStop: id => id && stopView(id), onMark: name => toast(name, 1800) }).then(d => { $('#cloud').textContent = d ? `NASA 衛星雲圖，${+d.slice(5, 7)}/${+d.slice(8)} 拍攝` : ''; });
 mapReady.then(() => pref('relief') || M.setRelief(false));
 if (!flown()) mapReady.then(M.warm);
 const saved = await S.resume();

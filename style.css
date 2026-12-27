@@ -204,7 +204,7 @@ body.touring[data-level=region] .sign[data-city=kochi] { opacity: 1 !important; 
 #cloud { color: #fff; text-shadow: 0 0 6px var(--halo), 0 0 12px var(--halo); } .sign::before { background: #fff; box-shadow: 0 0 0 1px var(--ink); } .sign .board em { color: #fff; } .sign .board::before { background: #fff; }
 #toast { background: var(--ink); color: #fff; } #toast button { color: #fff; }
 /* 飛行中先不收手勢，手指再碰到地圖才不會中斷、彈回全圖 */
-.moving #map { pointer-events: none; }
+.touring.moving #map { pointer-events: none; }
 /* 記帳：一筆一行 */
 .gauge { display: grid; grid-template-columns: 1fr auto 92px; align-items: baseline; gap: 10px; padding: 11px 0; font-size: 16px; } .gauge b { font: 700 17px var(--ming); } .gauge em { text-align: right; font-size: 15px; color: var(--ink-3); } .gauge em button { color: var(--ice); min-height: 32px; } .gauge.over span { color: var(--shu); font-weight: 600; }
 .owe { padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 0; align-items: center; } .owe span { flex: 1; font-size: 17px; } .owe b { font: 700 17px var(--ming); } .owe strong { font: 600 18px var(--sans); color: var(--shu); } .owe button { min-height: 44px; font-size: 15px; color: var(--ice); }
@@ -222,14 +222,14 @@ body:not([data-level=region]) .sign { transition: none; }
 #load { color: var(--ink); text-shadow: 0 0 6px var(--paper), 0 0 14px var(--paper); } #load::before { background: radial-gradient(closest-side, rgb(245 248 252 / .94) 45%, transparent); }
 
 /* 地標小模型 */
-.mark { width: var(--mk, 38px); height: var(--mk, 38px); z-index: 2; padding: 0; } .mark > span { display: grid; place-items: end center; width: 100%; height: 100%; } .mark small { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 500 10px/1.4 var(--sans); color: #fff; opacity: .88; text-shadow: 0 0 2px var(--halo), 0 0 4px var(--halo), 0 1px 2px var(--halo); } .mark.mute small { display: none; } .mark svg { width: 100%; height: 100%; display: block; overflow: visible; } .mark.off, body:not([data-level=city], [data-level=day]) .mark { display: none; } .busy .mark, .moving .mark, .aiming .mark { opacity: 0; pointer-events: none; }
+.mark { width: 60px; height: 60px; min-width: 0; min-height: 0; z-index: 2; padding: 0; pointer-events: none; } .mark > span { display: grid; place-items: end center; width: 60px; height: 60px; transform: scale(var(--mk, .7)); transform-origin: 50% 100%; pointer-events: auto; } .mark small { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 500 10px/1.4 var(--sans); color: #fff; opacity: .88; text-shadow: 0 0 2px var(--halo), 0 0 4px var(--halo), 0 1px 2px var(--halo); } .mark.mute small { display: none; } .mark svg { width: 100%; height: 100%; display: block; overflow: visible; } .mark.off, body:not([data-level=city], [data-level=day]) .mark { display: none; } .busy .mark, .moving .mark, .aiming .mark { opacity: 0; pointer-events: none; }
 
 /* 右上、左上的按鈕在地圖上不墊底：白字加一圈深色暈，和城市標註同一種寫法 */
 body[data-tab=map] :is(#hud, #tools) button { color: #fff; text-shadow: 0 0 4px var(--halo), 0 0 10px var(--halo), 0 1px 3px var(--halo); } body[data-tab=map] #help::before { filter: drop-shadow(0 0 2px var(--halo)) drop-shadow(0 0 5px rgb(20 34 44 / .6)); }
 .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) { background: none; } .maplibregl-compact:not(.maplibregl-compact-show) .maplibregl-ctrl-attrib-button { filter: invert(1) drop-shadow(0 0 3px var(--halo)); opacity: .9; }
 @media (min-width: 900px) { body[data-tab=map]:is([data-level=city], [data-level=day], [data-over]) #hud button { color: var(--ink); text-shadow: none; } } /* 桌面版左上在淺色面板上 */
 
-.mark.photo img { grid-area: 1 / 1; max-width: 100%; max-height: var(--mk, 38px); filter: drop-shadow(0 2px 3px rgb(20 34 44 / .45)); }
+.mark.photo img { grid-area: 1 / 1; max-width: 100%; max-height: 60px; }
 .lic li { padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.5; } .lic a { text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 4px; }
 
 /* 起飛開場 */

@@ -41,6 +41,7 @@ export async function initMap(h) {
   const is = (...m) => ['in', ['get', 'mode'], ['literal', m]];
   const w = (a, b) => ['interpolate', ['linear'], ['zoom'], 6, a, 12, b];
   const line = (id, filter, paint, cap = 'round') => ({ id, type: 'line', source: 'route', filter, layout: { 'line-cap': cap, 'line-join': 'round' }, paint });
+  maplibregl.Marker.prototype._updateOpacity = () => {}; // 開地形時，引擎每一格都替每個標記向顯示卡讀回遮擋，縮放會一直頓；標記本來就要永遠看得到
   map = new maplibregl.Map({
     container: 'map', center: [130, 14], zoom: innerWidth < 700 ? 1.35 : 2.1, minZoom: 1, maxZoom: 18, maxTileCacheZoomLevels: 3, attributionControl: false, maxPitch: 70, fadeDuration: 200, pixelRatio: Math.min(devicePixelRatio, matchMedia('(pointer: coarse)').matches ? 1.75 : 2),
     style: {
@@ -84,20 +85,20 @@ export async function initMap(h) {
   map.on('idle', tidy);
   map.on('click', 'alt-hit', e => { const p = e.features[0].properties; hooks.onAlt(p.leg, p.opt); });
   for (const [ev, c] of [['mouseenter', 'pointer'], ['mouseleave', '']]) map.on(ev, 'alt-hit', () => { map.getCanvas().style.cursor = c; });
-  map.on('moveend', declutter);
-  map.on('move', dodge); map.on('zoom', grow);
-  // 手動縮放直接換頁：拉遠回全圖，拉近進最靠近畫面中央的城市
-  // 等手勢真的停下來再判斷，才不會跟縮放手勢搶鏡頭
+  map.scrollZoom.setWheelZoomRate(1 / 320);
+  map.on('movestart', () => document.body.classList.add('panning')); map.on('moveend', () => { document.body.classList.remove('panning'); declutter(); });
+  let dodged = 0; map.on('move', () => { const t = performance.now(); if (level !== 'world' && t - dodged > 150) { dodged = t; dodge(); } }); map.on('zoom', grow);
+  // 手動縮放直接換頁：拉遠回全圖，拉近進最靠近畫面中央的城市。只換標註和面板，鏡頭留在手停的地方，跟一般地圖一樣
   let settle;
   const decide = () => {
     if (document.body.classList.contains('aiming')) return;
     if (map.isZooming() || map.isMoving()) { settle = setTimeout(decide, 160); return; }
     const z = map.getZoom();
-    if (level === 'region') { if (z > Math.min(8.6, landed + 1.1)) { const c = map.getCenter(), near = trip.cities.map(x => [dist(x.c, [c.lng, c.lat]), x.id]).sort((p, q) => p[0] - q[0])[0]; if (near[0] < 1.3) hooks.onZoomIn(near[1]); } else if (z < landed - 1.2) hooks.onLost(); }
-    else if (level !== 'world' && z < Math.min(landed - 0.9, Math.max(9, landed - 3))) hooks.onZoomOut();
+    if (level === 'region') { if (z > 8.9) { const c = map.getCenter(), near = trip.cities.map(x => [dist(x.c, [c.lng, c.lat]), x.id]).sort((p, q) => p[0] - q[0])[0]; if (near[0] < 0.7) hooks.onZoomIn(near[1]); } }
+    else if (level !== 'world' && z < Math.min(8.4, landed - 0.6)) hooks.onZoomOut();
   };
   for (const ev of ['wheel', 'touchstart', 'touchmove', 'mousedown']) map.getCanvasContainer().addEventListener(ev, () => { touched = true; }, { passive: true });
-  map.on('dragstart', () => { reframe = null; }); map.on('moveend', spring);
+  map.on('dragstart', () => { reframe = null; dragged = true; }); map.on('moveend', spring);
   map.on('zoom', () => { if (trip && touched && !document.body.classList.contains('moving')) { reframe = null; // 地形載入也會改縮放值，只認手剛碰過的
     clearTimeout(settle); settle = setTimeout(decide, 260); } });
   map.on('zoom', () => { document.body.classList.toggle('far', map.getZoom() < 4.6); });
@@ -143,14 +144,14 @@ function flyBounds(bounds, opts = {}, again = false) {
 }
 // 畫面大小變了（收鍵盤、轉向、工具列縮放）就照新的大小重新取景；使用者自己移過地圖就不動
 function at(o) { framed = size(); reframe = () => at({ ...o, duration: 600 }); return fly({ ...o, offset: offset() }); }
-let reframe = null, framed = '', touched = false;
+let reframe = null, framed = '', touched = false, dragged = false, floor = 1;
 const size = () => { const c = map.getContainer(); return [c.clientWidth, c.clientHeight, level === 'region' ? Math.round(pad / 6) : 0].join(); };
 export async function refit() {
   while (document.body.matches('.moving, .airborne')) await new Promise(r => setTimeout(r, 120));
   if (reframe && framed !== size() && !document.body.classList.contains('aiming')) await reframe();
 }
 function fly(o) {
-  map.stop(); map.setMinZoom(0); landed = o.zoom; touched = false; home = maplibregl.LngLat.convert(o.center);
+  map.stop(); map.setMinZoom(0); landed = o.zoom; touched = dragged = false; home = maplibregl.LngLat.convert(o.center);
   if (calm) { map.jumpTo(o); return Promise.resolve(); }
   return new Promise(ok => { // 手機卡住時計時器會比鏡頭先到，所以時間到了還要確認鏡頭真的停了
     const id = ++flight; let t, tries = 20; const done = () => { clearTimeout(t); map.off('moveend', done); if (id === flight) { document.body.classList.remove('moving'); tidy(); } ok(); }, late = () => { if (id === flight && map.isMoving() && tries--) t = setTimeout(late, 120); else done(); };
@@ -158,10 +159,10 @@ function fly(o) {
   });
 }
 
-// 滑太遠就彈回來：全圖留在關西四國附近，城市留在那個城市附近
+// 拖出關西四國的範圍就彈回來
 function spring() {
-  if (!touched || !home || level === 'world' || document.body.matches('.moving, .aiming') || map.isZooming()) return;
-  const c = map.getCenter(), w = innerWidth / (512 * 2 ** landed) * 360, rx = level === 'region' ? 2.4 : Math.max(0.25, w * 0.8), ry = level === 'region' ? 1.6 : rx, to = [Math.max(home.lng - rx, Math.min(home.lng + rx, c.lng)), Math.max(home.lat - ry, Math.min(home.lat + ry, c.lat))];
+  if (!dragged || !home || level === 'world' || document.body.matches('.moving, .aiming') || map.isZooming() || map.dragPan.isActive()) return; dragged = false;
+  const c = map.getCenter(), to = [Math.max(131.9, Math.min(136.5, c.lng)), Math.max(32.3, Math.min(35.4, c.lat))];
   if (Math.abs(to[0] - c.lng) + Math.abs(to[1] - c.lat) > 0.002) map.easeTo({ center: to, duration: 420 });
 }
 /* ---- 換城市：車子沿著行程的路線開過去 ---- */
@@ -296,7 +297,7 @@ function dodge() {
 export const tidy = () => { if (map) { dodge(); declutter(); } };
 // 地標：釘在自己的座標上不挪動，跟著縮放變大變小；兩個疊到時藏掉後面那個，放大就會出現
 let markPins; const markSize = () => Math.max(24, Math.min(innerWidth < 900 ? 88 : 108, 31 * 2 ** ((map.getZoom() - 11) * 0.45)));
-const grow = () => map.getContainer().style.setProperty('--mk', markSize().toFixed(1) + 'px');
+const grow = () => { if (level === 'city' || level === 'day') map.getContainer().style.setProperty('--mk', (markSize() / 60).toFixed(3)); }; // 只改縮放比例，不觸發重新排版
 function marks(words) {
   if (level !== 'city' && level !== 'day') return;
   markPins ||= LANDMARKS.map(l => {
@@ -331,7 +332,12 @@ export async function toRegion(all, first) {
   setLevel('region'); mountains(!first); setStops([]);
   drawRoute(all.filter(x => !['l1', 'l19'].includes(x.id)), false);
   await flyBounds(REGION, { duration: first === true ? 2000 : first || 2400, curve: 1.42, pitch: 42, bearing: -6 });
-  if (level === 'region') { mountains(true); map.setMinZoom(Math.max(1, landed - 0.8)); }
+  if (level === 'region') { mountains(true); map.setMinZoom(floor = Math.max(1, landed - 1.4)); }
+}
+// 自己滾到那裡時用的：不動鏡頭，只換上那一頁的標註和路線
+export function here(l, items, stops = []) {
+  setLevel(l); ++turn; landed = map.getZoom(); reframe = null; if (landed > floor) map.setMinZoom(floor);
+  if (l === 'region') { setStops([]); drawRoute(items.filter(x => !['l1', 'l19'].includes(x.id)), false); tidy(); } else { setStops(stops); drawRoute(items, false); }
 }
 export function point(id) { cityPins.forEach(p => p.getElement().classList.toggle('on', p.getElement().dataset.city === id)); }
 export async function toCity(city, items, stops, ms = 2500) {

@@ -7,7 +7,7 @@ const make = top => { const z = Math.random(); return { x: Math.random() * W, y:
 function size() { const k = Math.min(phone ? 1.5 : 2, devicePixelRatio); W = innerWidth; H = innerHeight; cv.width = W * k; cv.height = H * k; g.setTransform(k, 0, 0, k, 0, 0); pile = []; fill(); }
 function fill() { const n = Math.round(Math.min(phone ? 48 : 150, W * H / 7600) * level); while (flakes.length < n) flakes.push(make(false)); flakes.length = Math.min(flakes.length, n); }
 function tick(t) {
-  raf = requestAnimationFrame(tick); const dt = Math.min(0.05, (t - last) / 1000); if (dt < (phone ? 0.03 : 0.022) || document.body.classList.contains('moving')) return; last = t;
+  raf = requestAnimationFrame(tick); const dt = Math.min(0.05, (t - last) / 1000); if (dt < (phone ? 0.03 : 0.022) || document.body.matches('.moving, .panning')) return; last = t;
   g.clearRect(0, 0, W, H);
   const el = ['sheet', 'tabs'].map(k => document.getElementById(k)).find(x => x.offsetHeight), r = el?.getBoundingClientRect(), now = r && r.top > 0 ? { x: r.left, y: r.top, w: r.width, el: el.id } : null;
   if (!now || !edge || Math.abs(now.y - edge.y) > 1 || now.el !== edge.el) { if (edge && now && Math.abs(now.y - edge.y) > 1) pile = pile.map(h => h * 0.86); edge = now; } // 面板一動，積雪抖落

@@ -70,7 +70,7 @@ export function sticker(l, size = 150) {
     try {
       const i = new Image(); i.crossOrigin = 'anonymous'; i.src = size > 300 ? p.u.replace('/250px-', '/500px-') : p.u; await i.decode();
       const path = new Path2D(p.d), [x0, y0, x1, y1] = p.box, m = 7, w = x1 - x0 + m * 2, h = y1 - y0 + m * 2, k = size / Math.max(w, h), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = Math.round(w * k); c.height = Math.round(h * k);
-      g.scale(k, k); g.translate(m - x0, m - y0); g.lineJoin = 'round'; g.lineWidth = 6.75 / k * size / 150; g.strokeStyle = '#fff'; g.stroke(path); g.save(); g.clip(path, 'evenodd'); g.filter = 'saturate(1.15) contrast(1.05) brightness(1.06)'; g.drawImage(i, 0, 0, 250, 250 * i.naturalHeight / i.naturalWidth); g.restore();
+      g.scale(k, k); g.translate(m - x0, m - y0); g.lineJoin = 'round'; g.lineWidth = 6.75 / k * size / 150; g.strokeStyle = '#fff'; g.shadowColor = 'rgb(20 34 44 / .5)'; g.shadowBlur = size / 28; g.shadowOffsetY = size / 60; g.stroke(path); g.shadowColor = 'transparent'; g.save(); g.clip(path, 'evenodd'); g.filter = 'saturate(1.15) contrast(1.05) brightness(1.06)'; g.drawImage(i, 0, 0, 250, 250 * i.naturalHeight / i.naturalWidth); g.restore();
       return await new Promise(ok => c.toBlob(b => ok(b && URL.createObjectURL(b)), 'image/png'));
     } catch { return null; }
   })());
