@@ -146,7 +146,7 @@ function timeline(n) {
       html += legRow(it, st(it));
     } else {
       const p = spot(it.place);
-      html += `<li class="stopr ${srcOf(it)}${st(it)}"><time>${esc(it.time)}</time><button type="button" data-stop="${it.id}"><span><b>${esc(it.title)}</b>${it.note ? `<em>${esc(it.note)}</em>` : ''}${it.cost ? `<em>每人 ${yen(it.cost)}</em>` : ''}${srcOf(it) === 'me' ? byTag(it) : ''}${tkMark(it)}</span>${p?.img ? `<img src="${p.img.u}" alt="" loading="lazy" crossorigin="anonymous">` : `<span class="ti">${icon(typeOf(it))}</span>`}</button></li>`;
+      html += `<li class="stopr ${srcOf(it)}${st(it)}"><time>${esc(it.time)}</time><button type="button" data-stop="${it.id}"><span><b>${esc(it.title)}</b>${wayText(it)}${it.note ? `<em>${esc(it.note)}</em>` : ''}${it.cost ? `<em>每人 ${yen(it.cost)}</em>` : ''}${srcOf(it) === 'me' ? byTag(it) : ''}${tkMark(it)}</span>${p?.img ? `<img src="${p.img.u}" alt="" loading="lazy" crossorigin="anonymous">` : `<span class="ti">${icon(typeOf(it))}</span>`}</button></li>`;
     }
   });
   return `${srcKey(list)}<ol class="line">${html}</ol><button type="button" class="addbtn" data-act="insert" data-day="${n}" data-time="${list.length ? between(list.at(-1).time, '23:00') : '10:00'}">新增行程</button>`;
@@ -322,12 +322,13 @@ function legDlg(id, show) {
       <span class="pc">${o.pros.map(p => `<i class="pro">${esc(p)}</i>`).join('')}${o.cons.map(p => `<i class="con">${esc(p)}</i>`).join('')}</span></label>`).join('')}
       <label class="opt"><input type="radio" name="pick" value="own" ${cur === 'own' ? 'checked' : ''}><span class="oh"><b>自己填</b></span>
       <span class="own"><select name="ownMode" aria-label="方式">${Object.entries(MODES).map(([k, v]) => `<option value="${k}" ${it.ownMode === k ? 'selected' : ''}>${v}</option>`).join('')}</select><input name="ownName" placeholder="怎麼去" value="${esc(it.ownName)}"><input name="ownDur" placeholder="多久" value="${esc(it.ownDur)}"></span></label></div>
+    ${it.mine ? `<div class="fields two"><label>從哪裡到哪裡<input name="title" required value="${esc(it.title)}"></label><label>哪一天${daySelect(it.day)}</label></div>` : ''}
     <div class="fields two"><label>出發時間<input name="time" value="${esc(it.time)}"></label><label>實際花費（每人 ¥）<input name="cost" inputmode="numeric" placeholder="不填就用估計值" value="${it.cost ?? ''}"></label></div>
     <div class="fields"><label>備註、訂位代號<textarea name="memo" rows="2">${esc(it.memo)}</textarea></label></div>${ticketStrip(refOf(it))}
     <div class="acts">${it.nav ? `<a href="${it.nav}" target="_blank" rel="noopener">用 Google 地圖導航</a>` : ''}${it.mine ? '<button type="button" data-act="del" data-id="' + id + '">刪除</button>' : ''}</div>
     <button type="submit" class="go">儲存</button>`, async f => {
     const before = budget().rows[2].used;
-    await S.patch(id, 'leg', { pick: f.get('pick'), time: f.get('time') || it.time, cost: num(f.get('cost')), memo: f.get('memo'), ownMode: f.get('ownMode'), ownName: f.get('ownName'), ownDur: f.get('ownDur') });
+    await S.patch(id, 'leg', { ...(it.mine && { title: f.get('title').trim() || it.title, day: +f.get('day') }), pick: f.get('pick'), time: f.get('time') || it.time, cost: num(f.get('cost')), memo: f.get('memo'), ownMode: f.get('ownMode'), ownName: f.get('ownName'), ownDur: f.get('ownDur') });
     dlg.close(); if (tab === 'map' && view.level !== 'region') M.drawRoute(S.items(view.day), true);
     const m = budget().rows[2], diff = m.used - before; toast(`${Math.abs(diff) > 1 ? `交通${diff > 0 ? '多' : '省'}了 ${ntd(Math.abs(diff))}，` : ''}${m.used > m.cap ? `已超出預算 ${ntd(m.used - m.cap)}` : `預算還剩 ${ntd(m.cap - m.used)}`}`, 3600);
   });
@@ -337,9 +338,10 @@ function stopView(id) {
   const it = S.items().find(x => x.id === id), p = spot(it.place);
   openDlg(`${p?.img ? `<img class="hero" src="${p.img.u}" alt="${esc(p.cap || p.name)}" crossorigin="anonymous">${p.cap ? `<small class="credit">${esc(p.cap)}</small>` : ''}${p.gen ? '<small class="credit">示意照片</small>' : ''}${credit(p.img)}` : ''}
     <h2>${esc(it.title)}</h2>${byTag(it)}<p>${md(dayOf(it.day))} ${esc(it.time)}</p>${it.note ? `<p>${esc(it.note)}</p>` : ''}${p?.desc ? `<p>${esc(p.desc)}</p>` : ''}${p?.addr ? `<p>${esc(p.addr)}</p>` : ''}
-    <div class="acts"><a href="${esc(it.url || (it.ll ? mapsLink(`${it.ll[1]},${it.ll[0]}`) : mapsLink(it.q || p?.ja || it.title)))}" target="_blank" rel="noopener">${it.url?.includes('apple') ? 'Apple' : 'Google'} 地圖</a>${llOf(it) ? `<button type="button" data-flystop="${id}">飛到這裡</button>` : ''}<button type="button" data-act="edit" data-id="${id}">修改</button><button type="button" data-act="shift" data-id="${id}">調整時間</button><button type="button" data-act="del" data-id="${id}">刪除</button></div>${duo(id)}${ticketStrip(refOf(it))}`); dlg.back = () => stopView(id);
+    <div class="acts"><a href="${esc(it.url || (it.ll ? mapsLink(`${it.ll[1]},${it.ll[0]}`) : mapsLink(it.q || p?.ja || it.title)))}" target="_blank" rel="noopener">${it.url?.includes('apple') ? 'Apple' : 'Google'} 地圖</a>${llOf(it) ? `<button type="button" data-flystop="${id}">飛到這裡</button>` : ''}<button type="button" data-act="shift" data-id="${id}">後面的一起延後或提前</button><button type="button" data-act="del" data-id="${id}">刪除</button></div>${duo(id)}${ticketStrip(refOf(it))}<button type="button" class="go" data-act="edit" data-id="${id}">修改行程或時間</button>`); dlg.back = () => stopView(id);
 
 }
+const prevOf = it => S.items(it.day).filter(x => x.id !== it.id && !/\//.test(x.time) && x.time <= it.time).at(-1), wayText = it => it.way ? `<em>路上 ${it.way} 分（自己估）</em>` : it.auto && prevOf(it)?.id === it.auto.from ? `<em>路上約 ${it.auto.min} 分（${esc(it.auto.how)}）</em>` : '';
 const NOPLACE = '不填也能排，時間照你選的。填了才會出現在地圖上，也才能推估路程。';
 function stopDlg(o) { // 新增或修改：先選做什麼，再拉時間
   const edit = !!o.id, m = toMin(o.time), type = o.type || (edit ? typeOf(o) : 'eat'), day = o.day;
@@ -349,13 +351,14 @@ function stopDlg(o) { // 新增或修改：先選做什麼，再拉時間
     <div class="types" role="radiogroup" aria-label="想做什麼">${Object.entries(TYPES).map(([k, v]) => `<label><input type="radio" name="type" value="${k}" ${k === type ? 'checked' : ''}><span>${icon(k)}${v}</span></label>`).join('')}</div>
     <div class="fields"><label>要做什麼<input name="title" required maxlength="60" placeholder="例如：吃霜淇淋" value="${esc(o.title)}"></label></div>
     ${o.practice ? '' : `<div class="fields spot"><label>地點（可以不填）<input name="where" enterkeyhint="search" autocomplete="off" placeholder="例如：羅森 關西機場"></label><p role="status">${here ? `已標好：${esc(here.name)}` : NOPLACE}</p><ul class="hits"></ul><div class="nearby"></div><div class="acts"><button type="button" data-find>找地點</button><button type="button" data-aim>在街道圖上點</button></div></div>`}
-    <div class="when"><output>${toTime(m)}</output><div class="ruler"><div class="dots">${track(day)}</div><input type="range" name="min" min="360" max="1440" step="15" value="${Math.max(360, m)}" aria-label="時間"><div class="hrs"><span>6 點</span><span>12 點</span><span>18 點</span><span>24 點</span></div></div><p class="near"></p><p class="eta" role="status"></p></div>
+    <div class="when"><output>${toTime(m)}</output><div class="ruler"><div class="dots">${track(day)}</div><input type="range" name="min" min="360" max="1440" step="15" value="${Math.max(360, m)}" aria-label="時間"><div class="hrs"><span>6 點</span><span>12 點</span><span>18 點</span><span>24 點</span></div></div><p class="near"></p></div>
+    ${o.practice ? '' : `<div class="fields way"><label>從上一站過來要幾分鐘<input name="way" inputmode="numeric" maxlength="3" placeholder="自己估，例如 20" value="${o.way ?? ''}"></label><p class="eta" role="status"></p></div>`}
     <div class="fields two"><label>哪一天${daySelect(day)}</label><label>每人花費（¥）<input name="cost" inputmode="numeric" placeholder="可以不填" value="${o.cost ?? ''}"></label></div>
     <div class="fields"><label>誰找的<select name="src"><option value="me">自己找的</option><option value="ai" ${(edit ? srcOf(o) : o.src) === 'ai' ? 'selected' : ''}>Claude 找的</option></select></label><label>備註<textarea name="note" rows="2">${esc(o.note)}</textarea></label></div>
     <button type="submit" class="go">${edit ? '儲存' : '加進行程'}</button>`, async f => {
     const data = { src: f.get('src'), type: f.get('type'), title: f.get('title').trim(), time: toTime(+f.get('min')), day: +f.get('day'), cost: num(f.get('cost')), note: f.get('note') };
     const typed = loose ? where.value.trim() : ''; if (loose && !skipped && $('.hits', box).children.length) { skipped = true; box.scrollIntoView({ block: 'center' }); return say('選一個地點。都不是的話，再按一次就先存下來，之後再補。', true); } // 存檔不等搜尋：網路慢或找不到都能先排進去
-    if (typed) data.q = typed; if (o.place) data.place = o.place; const moved = here && !here.old; if (moved) { data.ll = here.ll; data.q = here.name; data.url = here.url || ''; }
+    if (box) { data.way = num(f.get('way')) || null; data.auto = auto; } if (typed) data.q = typed; if (o.place) data.place = o.place; const moved = here && !here.old; if (moved) { data.ll = here.ll; data.q = here.name; data.url = here.url || ''; }
     if (o.practice) { dlg.close(); o.practice(data); return; }
     if (edit) await S.patch(o.id, 'stop', data); else { await S.add('stop', { ...data, mine: true }); party(); }
     dlg.close(); if (tab !== 'map') setTab('map');
@@ -364,9 +367,12 @@ function stopDlg(o) { // 新增或修改：先選做什麼，再拉時間
     if (data.cost) { const r = budget().rows[data.type === 'eat' ? 3 : 4]; toast(`${r.name}累計 ${ntd(r.used)}${r.cap ? r.used > r.cap ? '，超出預算了' : `，還剩 ${ntd(r.cap - r.used)}` : ''}`); } else toast((edit ? '已儲存' : '已加進行程') + (typed ? `，「${typed.slice(0, 12)}」還沒定位` : ''));
   });
   const box = $('.spot', dlg), where = $('[name=where]', dlg), say = (t, bad) => { const p = $('p', box); p.textContent = t; p.classList.toggle('err', !!bad); };
-  let etaNo = 0; const eta = async prev => { // 從上一站過來要多久：開車的日子問 OSRM，其他日子比走路和搭車哪個快
-    const p = $('.eta', dlg), me = ++etaNo, from = prev && llOf(prev), day = +sel.value; if (!from || !here) return p.textContent = ''; const at = +range.value, car = day >= 6, r = await (car ? P.drive(from, here.ll) : Rail.eta(cityOf(dayOf(day).city).id, from, here.ll)).catch(() => null); if (me !== etaNo) return;
-    p.textContent = r ? `從「${prev.title}」過來${r.how}約 ${r.min} 分，最晚 ${toTime(at - r.min)} 出發。` : ''; };
+  // 路上的時間：兩站都有地點就自動算（開車的日子問 OSRM，其他日子比走路和搭車哪個快）；沒有地點，或想自己抓，就填那一格
+  let etaNo = 0, auto = null, before = null; const way = $('[name=way]', dlg);
+  const etaSay = () => { const mine = num(way.value), by = min => `最晚 ${toTime(Math.max(0, +range.value - min))} 從「${before.title}」出發。`; way.placeholder = auto ? `自動：${auto.min} 分` : '自己估，例如 20'; const p = $('.eta', dlg);
+    if (!before) return p.textContent = '這是當天第一站，不用填。'; if (mine) return p.textContent = by(mine) + (auto ? `自動推估是${auto.how} ${auto.min} 分。` : '');
+    p.textContent = auto ? `自動推估${auto.how}約 ${auto.min} 分，${by(auto.min)}想自己抓就直接填。` : !here ? '填了地點會自動算，沒填就自己估。' : !llOf(before) ? '上一站沒有地點，沒辦法自動算，可以自己估。' : '這段推估不出來，可以自己估。'; };
+  const eta = async prev => { const me = ++etaNo, from = prev && llOf(prev), day = +sel.value; before = prev || null; auto = null; etaSay(); if (!from || !here) return; const r = await (day >= 6 ? P.drive(from, here.ll) : Rail.eta(cityOf(dayOf(day).city).id, from, here.ll)).catch(() => null); if (me !== etaNo || !dlg.open) return; auto = r && { ...r, from: prev.id }; etaSay(); };
   const setHere = h => { here = h; loose = false; setTimeout(near); $('.hits', box).innerHTML = ''; say(`已標好：${h.name}`); const t = $('[name=title]', dlg); if (!t.value.trim() && h.name !== '地圖上的位置') t.value = h.name.slice(0, 60); };
   let typing, asked = 0, skipped = false; const metres = ll => { const p = stopsOf(+sel.value).at(-1); if (!p) return ''; const m = Math.hypot((ll[0] - p.ll[0]) * 92000, (ll[1] - p.ll[1]) * 111000); return m > 60000 ? '' : `離${p.title} ${m < 950 ? Math.max(10, Math.round(m / 10) * 10) + ' 公尺' : (m / 1000).toFixed(1) + ' 公里'}`; };
   const nearby = () => { const l = stopsOf(+sel.value).filter((s, i, a) => s.id !== o.id && a.findIndex(x => x.title === s.title) === i); $('.nearby', box).innerHTML = l.length ? `<span>就在這裡：</span>${l.map((s, i) => `<button type="button" data-by="${i}">${esc(s.title)}</button>`).join('')}` : ''; $('.nearby', box).onclick = e => { const b = e.target.closest('[data-by]'); if (b) { where.value = ''; const s = l[b.dataset.by]; here = { ll: s.ll, name: s.title }; loose = false; near(); $('.hits', box).innerHTML = ''; say(`已標好：${s.title}`); } }; };
@@ -384,7 +390,7 @@ function stopDlg(o) { // 新增或修改：先選做什麼，再拉時間
     $('.hits', box).onclick = e => { const b = e.target.closest('[data-hit]'); if (b) setHere({ ...hits[b.dataset.hit], url: p.url }); };
   }
   if (box) {
-    where.oninput = e => { if (!e.isComposing) read(); }; where.addEventListener('compositionend', read); where.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); find(); } }; $('[data-find]', box).onclick = () => find();
+    way.oninput = etaSay; where.oninput = e => { if (!e.isComposing) read(); }; where.addEventListener('compositionend', read); where.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); find(); } }; $('[data-find]', box).onclick = () => find();
     $('[data-aim]', box).onclick = async () => { const d = +sel.value, prev = stopsOf(d).at(-1); const at = await aim(here?.ll || prev?.ll || cityOf(dayOf(d).city).c, stopsOf(d)); if (at) { where.value = ''; setHere(at); } };
   }
   const range = $('[name=min]', dlg), sel = $('[name=day]', dlg), near = () => {
