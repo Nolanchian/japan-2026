@@ -26,7 +26,7 @@ svg { width: 23px; height: 23px; flex: none; fill: none; stroke: currentColor; s
 
 /* ---- 地圖 ---- */
 #map { position: fixed; inset: 0; background: radial-gradient(circle at 50% 42%, #9fbedd, #dbe7f4 66%); }
-#vig { position: fixed; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(rgb(237 243 250 / .55), transparent 16%); }
+#vig { position: fixed; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(rgb(20 34 44 / .42), transparent 17%); }
 #snow { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
 #clouds { position: fixed; inset: -30%; z-index: 1; pointer-events: none; opacity: 0; transition: opacity 1.6s, transform 3s cubic-bezier(.5, 0, .3, 1); }
 #clouds i { position: absolute; inset: 0; background-size: 900px 900px; animation: drift 140s linear infinite; } #clouds i + i { background-size: 1500px 1500px; animation: drift2 230s linear infinite; opacity: .6; }
@@ -51,8 +51,8 @@ body:not([data-tab=map]) :is(#load, #hud, #cloud, #snow) { display: none; }
 .stop span { position: absolute; top: 31px; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 700 14px/1.4 var(--ming); color: #fff; text-shadow: 0 0 4px var(--halo), 0 0 8px var(--halo), 0 1px 3px var(--halo); }
 
 #hud, #tools { position: fixed; z-index: 7; top: calc(env(safe-area-inset-top) + 6px); display: flex; gap: 8px; } #hud { left: var(--pad); } #tools { right: var(--pad); }
-#hud button, #tools button { min-height: 44px; min-width: 32px; font-size: 15px; font-weight: 500; background: rgb(245 248 252 / .92); padding: 0 12px; } #tools #help { padding: 0 9px; }
-#help { width: 32px; position: relative; } #help::before { content: ""; position: absolute; inset: 8px 2px; border: 1px solid var(--ink-2); border-radius: 50%; }
+#hud button, #tools button { min-height: 44px; min-width: 32px; font-size: 15px; font-weight: 500; padding: 0 6px; }
+#help { width: 44px; position: relative; } #help::before { content: ""; position: absolute; inset: 9px; border: 1.5px solid currentColor; border-radius: 50%; }
 #cloud { position: fixed; z-index: 2; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 62px); text-align: center; font-size: 12px; color: var(--ink-2); opacity: 0; transition: opacity .6s; pointer-events: none; } .far #cloud { opacity: 1; }
 
 /* ---- 首頁標題 ---- */
@@ -223,3 +223,8 @@ body:not([data-level=region]) .sign { transition: none; }
 /* 地標小模型 */
 .mark { width: 38px; height: 38px; z-index: 2; padding: 0; } .mark svg { width: 100%; height: 100%; display: block; overflow: visible; } .mark.off, body:not([data-level=city], [data-level=day]) .mark { display: none; } .busy .mark, .moving .mark, .aiming .mark { opacity: 0; pointer-events: none; }
 @media (min-width: 900px) { .mark { width: 46px; height: 46px; } }
+
+/* 右上、左上的按鈕在地圖上不墊底：白字加一圈深色暈，和城市標註同一種寫法 */
+body[data-tab=map] :is(#hud, #tools) button { color: #fff; text-shadow: 0 0 4px var(--halo), 0 0 10px var(--halo), 0 1px 3px var(--halo); } body[data-tab=map] #help::before { filter: drop-shadow(0 0 2px var(--halo)) drop-shadow(0 0 5px rgb(20 34 44 / .6)); }
+.maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) { background: none; } .maplibregl-compact:not(.maplibregl-compact-show) .maplibregl-ctrl-attrib-button { filter: invert(1) drop-shadow(0 0 3px var(--halo)); opacity: .9; }
+@media (min-width: 900px) { body[data-tab=map]:is([data-level=city], [data-level=day], [data-over]) #hud button { color: var(--ink); text-shadow: none; } } /* 桌面版左上在淺色面板上 */
