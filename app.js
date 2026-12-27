@@ -625,7 +625,7 @@ const planeArt = sticker({ name: '關西機場' }, 420);
 async function takeoff() {
   const art = await Promise.race([planeArt, wait(1500)]); if (!art || M.calm) return goRegion(1200);
   try { localStorage.setItem(flownKey, todayStr()); } catch { /* 無痕模式 */ }
-  const el = document.createElement('div'); el.id = 'plane'; el.innerHTML = `<i></i><img src="${art}" alt=""><p>${esc(trip.quips.start[Math.floor(Math.random() * trip.quips.start.length)])}</p>`; document.body.append(el); document.body.classList.add('airborne');
+  const el = document.createElement('div'); el.id = 'plane'; el.innerHTML = `<i></i><img src="${art}" alt=""><p>${esc(trip.quips.start[Math.floor(Math.random() * trip.quips.start.length)])}</p>`; document.body.append(el); document.body.classList.add('airborne'); $('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show');
   const to = c => { void el.offsetWidth; el.className = c; };
   to('near'); await M.toRunway(); to('near roll'); await wait(850); to('near up'); await wait(150); await goRegion(2000); to('near up gone'); document.body.classList.remove('airborne'); setTimeout(() => el.remove(), 700);
 }
