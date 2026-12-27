@@ -623,10 +623,12 @@ async function startTour(manual) {
 const flownKey = 'flown', flown = () => { try { return localStorage.getItem(flownKey) === todayStr(); } catch { return true; } };
 const art = u => { const i = new Image(); i.src = u; return i.decode().then(() => true, () => false); }, planeArt = flown() ? null : Promise.all([art('images/plane.webp'), art('images/shadow.webp')]).then(l => l.every(Boolean));
 async function takeoff() {
-  if (M.calm || !await Promise.race([planeArt, wait(2000)])) return goRegion(1200);
-  try { localStorage.setItem(flownKey, todayStr()); } catch { /* 無痕模式 */ }
-  const el = document.createElement('div'); el.id = 'plane'; el.innerHTML = `<div><i></i><b></b></div><p>${esc(trip.quips.start[Math.floor(Math.random() * trip.quips.start.length)])}</p>`; document.body.append(el);
+  if (M.calm) return goRegion(1200);
+  const el = document.createElement('div'); el.id = 'plane'; el.innerHTML = `<div hidden><i></i><b></b></div><p>${esc(trip.quips.start[Math.floor(Math.random() * trip.quips.start.length)])}</p>`; document.body.append(el);
   document.body.classList.add('airborne'); $('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show');
+  if (!await Promise.race([Promise.all([planeArt, M.warm()]).then(l => l.every(Boolean)), wait(4000)])) { el.remove(); document.body.classList.remove('airborne'); return goRegion(1200); } // 網路太慢就直接到地圖，下次再飛
+  try { localStorage.setItem(flownKey, todayStr()); } catch { /* 無痕模式 */ }
+  $('div', el).hidden = false;
   const craft = $('div', el), [shade, body] = [$('i', el), $('b', el)], cx = innerWidth / 2, cy = innerHeight / 2; let diving = true;
   const track = () => { if (!diving) return; const p = M.parked(); craft.style.transform = `translate(${p.x - cx}px, ${p.y - cy}px) scale(${p.k})`; requestAnimationFrame(track); }; track(); // 鏡頭往下鑽時，飛機跟著地面一起變大
   await M.toRunway(); diving = false; craft.style.transform = ''; await wait(250);

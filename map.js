@@ -45,7 +45,7 @@ export async function initMap(h) {
     style: {
       version: 8, projection: { type: 'globe' },
       sources: {
-        photo: { type: 'raster', tileSize: 256, minzoom: 2, maxzoom: 18, tiles: ['https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg'], attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">國土地理院 全國最新照片</a>' },
+        photo: { type: 'raster', tileSize: 256, minzoom: 2, maxzoom: 18, bounds: [122.5, 20, 154.5, 46.5], tiles: ['https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg'], attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">國土地理院 全國最新照片</a>' },
         tw: { type: 'raster', tileSize: 256, minzoom: 11, maxzoom: 17, bounds: [121.0, 24.95, 121.45, 25.2], tiles: [TW], attribution: '<a href="https://maps.nlsc.gov.tw/" target="_blank" rel="noopener">內政部國土測繪中心</a>' }, // 只用在桃園機場起飛那一段
         blue: { type: 'raster', tileSize: 256, maxzoom: 8, tiles: [`${GIBS}BlueMarble_NextGeneration/default/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg`] },
         clouds: { type: 'raster', tileSize: 256, ...clouds, attribution: 'NASA EOSDIS GIBS' },
@@ -162,10 +162,10 @@ function spring() {
 }
 /* ---- 開場：鑽進桃園機場跑道上的飛機 ---- */
 const tileOf = ([lng, lat], z) => [(lng + 180) / 360 * 2 ** z, (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * 2 ** z].map(Math.floor);
-export function warm() { // 使用者打密碼時先把跑道的空照圖抓好
-  const [a, b] = tileOf(RUNWAY, 17), [c, d] = tileOf(LIFTOFF, 17);
-  for (let x = a - 1; x <= c + 1; x++) for (let y = d - 1; y <= b + 1; y++) fetch(TW.replace('{z}', 17).replace('{x}', x).replace('{y}', y)).catch(() => {});
-}
+const fetched = (z, pad) => { const [a, b] = tileOf(RUNWAY, z), [c, d] = tileOf(LIFTOFF, z), all = []; for (let x = a - pad; x <= c + pad; x++) for (let y = d - pad; y <= b + pad; y++) all.push(fetch(TW.replace('{z}', z).replace('{x}', x).replace('{y}', y)).then(r => r.ok, () => false)); return Promise.all(all).then(l => l.every(Boolean)); };
+let ground;
+export const warm = () => ground ??= Promise.all([fetched(14, 1), fetched(15, 1), fetched(16, 1), fetched(17, 1)]).then(l => l.every(Boolean)); // 圖源伺服器有時要等上好幾秒，先抓齊跑道的空照圖才起飛，免得地面破洞
+
 export async function toRunway() { setLevel('world'); mountains(false); await fly({ center: RUNWAY, zoom: 16.2, pitch: 48, bearing: -25, duration: 2000, curve: 1.25 }); }
 export const roll = ms => new Promise(ok => { map.once('moveend', ok); map.easeTo({ center: LIFTOFF, duration: ms, easing: k => k * k, essential: true }); });
 export const parked = () => { const p = map.project(RUNWAY); return { x: p.x, y: p.y, k: Math.min(1, 2 ** (map.getZoom() - 16.2)) }; }; // 停在跑道上的飛機現在該畫在哪、多大
