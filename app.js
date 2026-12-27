@@ -150,9 +150,8 @@ function hero(step) {
   const l = trip.cities; pickCity ??= l.find(c => c.id === trip.days.find(d => d.date === todayStr())?.city) || l[0];
   if (step) pickCity = l[(l.indexOf(pickCity) + step + l.length) % l.length];
   const c = pickCity, days = trip.days.filter(d => c.days.includes(d.n)), left = Math.ceil((whenOf(trip.items[1]) - clock()) / 864e5);
-  $('#hero').innerHTML = `<p class="when">${c.nights}${left > 0 ? `，還有 ${left} 天出發` : ''}</p><h1>${c.name}</h1><div class="hd">${days.map(d => { const w = W.at(d.city, d.date); return `<span class="${w ? '' : 'nowx'}"><b>${md(d)}</b>${w ? sky(w.kind) + `<i>${w.min}° 到 ${w.max}°，${w.word}</i>` : `<i>${esc(d.title)}</i>`}</span>`; }).join('')}</div>
-    <div class="cta"><button type="button" class="in" data-act="fly">飛進${c.name}</button><button type="button" class="ov" data-act="over">下一步</button></div>
-    <div class="nav"><button type="button" data-act="prev" aria-label="上一個城市"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button type="button" data-act="next" aria-label="下一個城市"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>`;
+  $('#hero').innerHTML = `<p class="when">${c.nights}${left > 0 ? `，還有 ${left} 天出發` : ''}</p><div class="row"><h1>${c.name}</h1><div class="nav"><button type="button" data-act="prev" aria-label="上一個城市"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button type="button" data-act="next" aria-label="下一個城市"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div></div><div class="hd" style="--rows:${Math.max(...l.map(x => x.days.length))}">${days.map(d => { const w = W.at(d.city, d.date); return `<span class="${w ? '' : 'nowx'}"><b>${md(d)}</b>${w ? sky(w.kind) + `<i>${w.min}° 到 ${w.max}°，${w.word}</i>` : `<i>${esc(d.title)}</i>`}</span>`; }).join('')}</div>
+    <div class="cta"><button type="button" class="in" data-act="fly">飛進${c.name}</button><button type="button" class="ov" data-act="over">下一步</button></div>`;
   $('#hero').classList.add('ready'); M.point(c.id);
 }
 const over = v => { if (v) hush(); document.body.toggleAttribute('data-over', v); if (v) hud(); if (v) { setSnap('full'); renderSheet(); $('#sheet-body').scrollTop = 0; } };
@@ -237,7 +236,7 @@ function setTab(t) {
   if (t === 'map') renderSheet(); else { renderPage(); if (!same) $('#page').scrollTop = 0; }
   dispatchEvent(new CustomEvent('tour', { detail: 'tab:' + t }));
 }
-const refresh = () => { if (view.level === 'region') hero(); tab === 'map' ? renderSheet() : renderPage(); };
+const refresh = () => { if (view.level === 'region') { hero(); syncPad(); M.refit(); } tab === 'map' ? renderSheet() : renderPage(); };
 
 /* ---- 對話框 ---- */
 const dlg = $('#dlg');
@@ -459,12 +458,17 @@ async function startTour(manual) {
   if (tour) return; if (dlg.open) dlg.close();
   const box = document.createElement('div'); box.id = 'tour'; box.innerHTML = '<div class="hole"></div><div class="card" role="dialog" aria-live="polite"><p></p><div class="demo"></div><div class="tb"><label class="check"><input type="checkbox" checked>下次不再顯示</label><button type="button" class="skip">離開</button><button type="button" class="next">下一步</button></div></div>';
   document.body.append(box); const hole = $('.hole', box), card = $('.card', box); let raf, target, stop;
+  let now = null, was, since = 0; // 換目標時用 0.35 秒滑過去，之後每一格都直接貼齊
   const place = () => {
-    const el = typeof target === 'function' ? target() : target, r = el?.getBoundingClientRect(), pad = 7;
-    hole.classList.toggle('none', !r?.width);
-    if (r?.width) { Object.assign(hole.style, { opacity: 1, left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px' }); const up = r.top + r.height / 2 > innerHeight / 2; card.style.top = up ? 'max(16px, env(safe-area-inset-top))' : 'auto'; card.style.bottom = up ? 'auto' : 'calc(20px + env(safe-area-inset-bottom))'; if (up && r.top < card.offsetHeight + 24) card.style.top = Math.min(innerHeight - card.offsetHeight - 16, r.bottom + 18) + 'px'; }
-    else { Object.assign(hole.style, { left: '50%', top: '40%', width: 0, height: 0 }); card.style.top = 'auto'; card.style.bottom = 'calc(20px + env(safe-area-inset-bottom))'; }
-    raf = requestAnimationFrame(place);
+    raf = requestAnimationFrame(place); if (box.hidden) return;
+    const el = typeof target === 'function' ? target() : target, b = box.getBoundingClientRect(), q = el?.getBoundingClientRect(), pad = 7, t = performance.now(), on = !!q?.width;
+    hole.classList.toggle('none', !on); if (was !== target) { was = target; since = t; }
+    const r = on ? { x: q.left - b.left - pad, y: q.top - b.top - pad, w: q.width + pad * 2, h: q.height + pad * 2 } : { x: b.width / 2, y: b.height * 0.4, w: 0, h: 0 }; // 以引導層自己的位置為準，瀏覽器把畫面推移時才不會差一截
+    const k = Math.min(1, (t - since) / 350), e = k >= 1 || !now ? 1 : 0.22; now ||= r; for (const c of 'xywh') now[c] += (r[c] - now[c]) * e;
+    Object.assign(hole.style, { opacity: 1, left: now.x + 'px', top: now.y + 'px', width: now.w + 'px', height: now.h + 'px' });
+    const H = card.offsetHeight, top = r.y, end = r.y + r.h, safe = 'env(safe-area-inset-top)', low = b.height - H - 20; // 說明卡放在不會蓋到目標的那一邊
+    if (!on || end + 12 < low - 34) { card.style.top = 'auto'; card.style.bottom = 'calc(20px + env(safe-area-inset-bottom))'; }
+    else { card.style.bottom = 'auto'; card.style.top = top - H - 18 > 60 ? `min(${top - H - 18}px, max(60px, ${safe}))` : `max(12px, ${safe})`; }
   };
   const finish = () => { if (!tour) return; tour = null; cancelAnimationFrame(raf); box.remove(); document.body.classList.remove('touring'); try { localStorage.setItem('tour', $('.check input', box).checked ? 'done' : ''); } catch { /* 無痕模式 */ } stop?.(null); };
   // do：等她真的做到才往下；沒有 do 就按下一步
@@ -478,20 +482,23 @@ async function startTour(manual) {
   await step('這是我們的旅行地圖。點「高知」，直接飛進城市看看。', () => $('.sign[data-city=kochi] .board'), { do: 'city' }); if (!tour) return;
   target = null; $('p', card).textContent = '降落中'; $('.next', card).hidden = true; await wait(3400); if (!tour) return;
   await step('線的樣子就是交通方式，數字是當天去的順序。白底數字是我們自己找的，黑底是 Claude 找的。', null, { demo: `<ul class="legend">${['train', 'car', 'ferry', 'bus', 'walk'].map(m => `<li><i class="${m}"></i>${MODES[m]}</li>`).join('')}</ul>` }); if (!tour) return;
-  const gap = () => $('#sheet .gap button'); setSnap('full'); syncPad(); await wait(350); $('#sheet-body').scrollTop = 0; await wait(50);
+  const gap = () => $('#sheet .gap button span'); setSnap('full'); syncPad(); await wait(350); $('#sheet-body').scrollTop = 0; await wait(50);
   const got = new Promise(ok => { tour.practice = d => { tour.practice = null; box.hidden = true; dispatchEvent(new CustomEvent('tour', { detail: 'insert' })); stopDlg({ day: +d.day, time: d.time, type: 'eat', title: '一起吃霜淇淋', cost: 450, note: '', practice: ok }); dlg.addEventListener('close', () => setTimeout(ok, 0, null), { once: true }); }; });
   await step('想加行程，就點兩站中間的「＋」。先試一筆，這是練習，不會存下來。', gap, { do: 'insert' }); if (!tour) return;
   const made = await got; box.hidden = false; if (!tour) return;
   if (made) {
     const li = document.createElement('li'); li.className = 'stopr me fresh'; li.innerHTML = `<time>${made.time}</time><button type="button" tabindex="-1"><span><b>${esc(made.title)}</b>${made.cost ? `<em>每人 ${yen(made.cost)}</em>` : ''}</span><span class="ti">${icon(made.type)}</span></button>`;
-    const later = $$('#sheet .stopr').find(x => toMin($('time', x).textContent) > toMin(made.time)); later ? later.before(li) : $('#sheet .line').append(li); li.scrollIntoView({ block: 'center' }); await step(`就這樣，它排進 ${made.time} 了。填了金額，預算也會自動加上去。`, li); li.remove(); if (!tour) return;
+    const put = () => { const later = $$('#sheet .stopr').find(x => x !== li && toMin($('time', x).textContent) > toMin(made.time)); later ? later.before(li) : $('#sheet .line').append(li); li.scrollIntoView({ block: 'center' }); return li; }; put();
+    await step(`就這樣，它排進 ${made.time} 了。填了金額，預算也會自動加上去。`, () => li.isConnected ? li : put()); // 同步進來會重畫清單，被清掉就再放回去
+    li.remove(); if (!tour) return;
   }
   await step('再來看錢。點「預算」。', () => $('#tabs [data-tab=budget]'), { do: 'tab:budget' }); if (!tour) return;
-  $('#page').scrollTop = 0; await step('每一條都是一段路，紅點越靠近終點，代表預算用得越多。超過時整條線都會變紅。', () => $('[data-g=move]')); if (!tour) return;
+  $('[data-g=move]').scrollIntoView({ block: 'center' }); await step('每一條都是一段路，紅點越靠近終點，代表預算用得越多。超過時整條線都會變紅。', () => $('[data-g=move]')); if (!tour) return;
   if (made?.cost) { // 示範這筆花費怎麼推動進度
     const g = $('[data-g=eat]'), add = made.cost * rate(), cur = budget().rows[3].used; g.scrollIntoView({ block: 'center' }); g.classList.add('demo-run'); $('number-flow', g).update(Math.round(cur + add)); $('.track i', g).style.width = '18%'; $('.track u', g).style.left = '18%';
     await step(`像剛才那筆 ${yen(made.cost)}，換成台幣約 ${ntd(add)}，就會讓「吃喝」往前走。`, () => $('[data-g=eat]')); renderPage(); if (!tour) return;
   }
+  $('#page [data-act=expense]').scrollIntoView({ block: 'center' });
   await step('買東西時點這裡記一筆，兩人平分會自動算好。', () => $('#page [data-act=expense]')); if (!tour) return;
   setTab('map'); setSnap('half'); await step('忘記怎麼用，或想放到手機桌面，都點這個問號。', () => $('#help'), { label: '開始用' }); if (tour) party(); finish(); if (isIOS && !installed()) installDlg();
 }

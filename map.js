@@ -103,7 +103,7 @@ export async function initMap(h) {
 }
 export const setPad = px => { pad = px; };
 const padding = (extra = 0) => {
-  if (level === 'region') { const wide = innerWidth >= 900; return { top: 150, bottom: (wide ? 130 : pad + 100), left: wide ? 520 : 44, right: wide ? 90 : 44 }; } // 標註上下各佔約 100 像素
+  if (level === 'region') { const wide = innerWidth >= 900; const low = innerHeight < 740; return { top: low ? 122 : 150, bottom: (wide ? 130 : pad + (low ? 76 : 100)), left: wide ? 520 : 44, right: wide ? 90 : 44 }; } // 標註上下各佔約 100 像素
   const wide = innerWidth >= 900, bottom = wide ? 40 : Math.min(pad, innerHeight * 0.62) + 40;
   return { top: 74 + extra, bottom: bottom + extra * 0.4, left: (wide ? 440 : 52) + extra * 0.3, right: 52 + extra * 0.3 };
 };
@@ -115,18 +115,19 @@ const mountains = v => { if (!!map.getTerrain() !== (v && relief)) map.setTerrai
 const lift = () => level === 'region' ? 3.2 : 1.4;
 const boundsOf = pts => pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
 function flyBounds(bounds, opts = {}, again = false) {
-  const { clientWidth: W, clientHeight: H } = map.getContainer(), pad = padding(opts.extra), kx = Math.min(1, W * 0.7 / (pad.left + pad.right)), ky = Math.min(1, H * 0.7 / (pad.top + pad.bottom)); // 鍵盤開著時畫面很矮，留白不能吃光它
+  const { clientWidth: W, clientHeight: H } = map.getContainer(), pad = padding(opts.extra), kx = Math.min(1, W * 0.7 / (pad.left + pad.right)), ky = Math.min(1, (H - 90) / (pad.top + pad.bottom)); // 鍵盤開著時畫面很矮，留白不能吃光它
   const cam = map.cameraForBounds(bounds, { padding: { left: pad.left * kx, right: pad.right * kx, top: pad.top * ky, bottom: pad.bottom * ky }, maxZoom: opts.maxZoom || 15, bearing: opts.bearing || 0 });
   if (!cam?.center) return Promise.resolve();
-  if (!again) reframe = () => flyBounds(bounds, { ...opts, duration: 600 }, true); framed = W + 'x' + H;
+  if (!again) reframe = () => flyBounds(bounds, { ...opts, duration: 600 }, true); framed = size();
   return fly({ center: cam.center, zoom: cam.zoom, pitch: opts.pitch || 0, bearing: opts.bearing || 0, duration: opts.duration || 2600, curve: opts.curve || 1.5 });
 }
 // 畫面大小變了（收鍵盤、轉向、工具列縮放）就照新的大小重新取景；使用者自己移過地圖就不動
-function at(o) { const c = map.getContainer(); framed = c.clientWidth + 'x' + c.clientHeight; reframe = () => at({ ...o, duration: 600 }); return fly({ ...o, offset: offset() }); }
+function at(o) { framed = size(); reframe = () => at({ ...o, duration: 600 }); return fly({ ...o, offset: offset() }); }
 let reframe = null, framed = '', touched = 0;
+const size = () => { const c = map.getContainer(); return [c.clientWidth, c.clientHeight, level === 'region' ? Math.round(pad / 6) : 0].join(); };
 export async function refit() {
   while (document.body.classList.contains('moving')) await new Promise(r => setTimeout(r, 120));
-  const c = map.getContainer(); if (reframe && framed !== c.clientWidth + 'x' + c.clientHeight && !document.body.classList.contains('aiming')) await reframe();
+  if (reframe && framed !== size() && !document.body.classList.contains('aiming')) await reframe();
 }
 function fly(o) {
   map.stop(); landed = o.zoom;
