@@ -199,22 +199,24 @@ function say(quip, city) { // 回傳收尾函式；落地後多留一下讓人�
   const el = $('#load'), id = ++saying, f = nextFact(city), q = [...trip.quips[quip]].sort(() => Math.random() - 0.5); let i = 0;
   el.innerHTML = `<b></b><p>${esc(f.t)}</p>`; const b = $('b', el), turn = () => { b.textContent = q[i++ % q.length]; b.style.animation = 'none'; void b.offsetWidth; b.style.animation = ''; };
   hush(); turn(); el.classList.add('on'); document.body.classList.add('busy'); // busy：過場時地圖上不放其他字
-  const t = setInterval(turn, 1700), t0 = Date.now(), hide = () => { clearInterval(t); if (id === saying) { el.classList.remove('on'); document.body.classList.remove('busy'); M.tidy(); } }; hush = hide; el.onclick = hide;
-  return () => setTimeout(hide, Math.max(900, 5200 - (Date.now() - t0)));
+  let gone; const over = new Promise(ok => { gone = ok; });
+  const t = setInterval(turn, 1700), t0 = Date.now(), hide = () => { clearInterval(t); gone(); if (id === saying) { el.classList.remove('on'); document.body.classList.remove('busy'); M.tidy(); } }; hush = hide; el.onclick = hide;
+  return () => { setTimeout(hide, Math.max(900, 5200 - (Date.now() - t0))); return over; };
 }
 
 async function goRegion(first) {
-  if (!first) hush();
+  if (!first && !goRegion.keep) hush(); goRegion.keep = false;
   view = { level: 'region', city: null, day: null }; document.body.dataset.level = 'region'; over(false); setSnap('peek'); hud(); hero(); syncPad(); renderSheet(); $('#sheet-body').scrollTop = 0;
   await M.toRegion(S.items(), first);
 }
 const toNow = () => { const b = $('#sheet-body'), n = $('.nx', b); if (n && dayOf(view.day).date === todayStr()) b.scrollTop = n.offsetTop - b.offsetTop - 90; };
+let arriving = Promise.resolve();
 async function goCity(id, day) {
   over(false); pickCity = cityOf(id); if (view.city === id) hush();
   const c = cityOf(id), landed = view.city !== id ? say(id, id) : null; view = { level: 'city', city: id, day: day || c.days[0] }; document.body.dataset.level = 'city'; setSnap('half'); syncPad(); hud(); renderSheet(); $('#sheet-body').scrollTop = 0;
   toNow();
   dispatchEvent(new CustomEvent('tour', { detail: 'city' }));
-  await M.toCity(c, S.items(view.day), stopsOf(view.day)); landed?.();
+  await (arriving = M.toCity(c, S.items(view.day), stopsOf(view.day)).then(() => M.quiet(2500)).then(() => landed?.()));
 }
 function goDay(n, wide) {
   hush(); over(false);
@@ -561,7 +563,11 @@ $('#whole').onclick = () => view.whole ? goCity(view.city, view.day) : goDay(vie
 /* ---- 沉浸式引導 ---- */
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function startTour(manual) {
-  if (tour) return; if (dlg.open) dlg.close();
+  if (tour) return; if (dlg.open) dlg.close(); tour = {};
+  if (tab !== 'map') setTab('map');
+  if (!M.atHome() || document.body.hasAttribute('data-over')) { // 已經在全圖就不重飛；要飛的話先講廢話，說明卡等到了再出來
+    const landed = say('start', trip.cities[Math.floor(Math.random() * trip.cities.length)].id); goRegion.keep = true; await goRegion(); await M.quiet(2500); landed(); await wait(700); hush();
+  }
   const box = document.createElement('div'); box.id = 'tour'; box.innerHTML = '<div class="hole"></div><div class="card" role="dialog" aria-live="polite"><p></p><div class="demo"></div><div class="tb"><label class="check"><input type="checkbox" checked>下次不再顯示</label><button type="button" class="skip">離開</button><button type="button" class="next">下一步</button></div></div>';
   document.body.append(box); const hole = $('.hole', box), card = $('.card', box); let raf, target, stop;
   let now = null, was, since = 0; // 換目標時用 0.35 秒滑過去，之後每一格都直接貼齊
@@ -583,10 +589,9 @@ async function startTour(manual) {
     $('p', card).textContent = text; $('.demo', card).innerHTML = o.demo || ''; $('.next', card).hidden = !!o.do; $('.next', card).textContent = o.label || '下一步'; hole.classList.toggle('tap', !!o.do);
     const on = e => { if (e.detail === o.do) stop(e.detail); }; if (o.do) addEventListener('tour', on); $('.next', card).onclick = () => stop('next');
   });
-  tour = {}; $('.skip', card).onclick = finish; document.body.classList.add('touring'); if (tab !== 'map') setTab('map');
-  await goRegion(); place();
+  $('.skip', card).onclick = finish; document.body.classList.add('touring'); place();
   await step('這是我們的旅行地圖。點「高知」，直接飛進城市看看。', () => $('.sign[data-city=kochi] .board'), { do: 'city' }); if (!tour) return;
-  target = null; $('p', card).textContent = '降落中'; $('.next', card).hidden = true; await wait(3400); if (!tour) return;
+  target = null; box.hidden = true; await Promise.race([arriving, wait(9000)]); box.hidden = false; if (!tour) return; // 降落時收起暗幕，讓廢話看得到
   await step('線的樣子就是交通方式，數字是當天去的順序。深色數字是我們自己找的，淺色是 Claude 找的。', null, { demo: `<ul class="legend">${['train', 'car', 'ferry', 'bus', 'walk'].map(m => `<li><i class="${m}"></i>${MODES[m]}</li>`).join('')}</ul>` }); if (!tour) return;
   const gap = () => $('#sheet .gap button span'); setSnap('full'); syncPad(); await wait(350); $('#sheet-body').scrollTop = 0; await wait(50);
   const got = new Promise(ok => { tour.practice = d => { tour.practice = null; box.hidden = true; dispatchEvent(new CustomEvent('tour', { detail: 'insert' })); stopDlg({ day: +d.day, time: d.time, type: 'eat', title: '一起吃霜淇淋', cost: 450, note: '', practice: ok }); dlg.addEventListener('close', () => setTimeout(ok, 0, null), { once: true }); }; });
@@ -613,11 +618,15 @@ async function startTour(manual) {
 async function enter(t) {
   trip = t; document.body.dataset.tab = 'map'; const landed = say('start', t.cities[Math.floor(Math.random() * t.cities.length)].id); await mapReady; $('#gate').hidden = true; document.title = trip.title;
   for (const id of ['sheet', 'tabs', 'tools']) $('#' + id).hidden = false; setSnap('peek');
-  M.setTrip(t); S.onChange(refresh); hud(); W.load(t.days, refresh); await goRegion(true); landed(); M.tune().then(slow => { if (slow) { document.body.classList.add('lite'); Snow.toggle(false); } });
+  M.setTrip(t); S.onChange(refresh); hud(); W.load(t.days, refresh); await goRegion(true);
+  // 地形和圖磚在落地後才載，會頓一下，所以廢話留到地圖穩下來才收
+  await M.quiet(4000); if (await M.tune()) { document.body.classList.add('lite'); Snow.toggle(false); }
+  const read = landed();
   const today = trip.days.find(d => d.date === todayStr()); if (today && view.level === 'region' && tab === 'map' && !tour) goCity(today.city, today.n);
   setInterval(() => document.visibilityState === 'visible' && W.load(t.days, refresh), 36e5);
   S.sync(); setInterval(() => document.visibilityState === 'visible' && S.sync(), 45000);
   S.setWho(meIs()); let seen; try { seen = localStorage.getItem('tour'); } catch { seen = 'done'; }
+  if (!seen || !meIs()) await read;
   if (!meIs() && named()) await new Promise(ok => { askWho(ok); dlg.addEventListener('close', () => setTimeout(ok, 60), { once: true }); });
   if (!seen) startTour();
 }
@@ -629,11 +638,11 @@ dlg.addEventListener('close', () => setTimeout(() => { if (trip && !dlg.open) { 
 // 等鍵盤收完、畫面高度穩定再讓地圖起飛
 const settled = async () => { scrollTo(0, 0); let h = -1, same = 0; for (let i = 0; i < 14 && same < 3; i++) { const v = (visualViewport?.height || innerHeight) + innerHeight; same = v === h ? same + 1 : 0; h = v; await wait(80); } scrollTo(0, 0); };
 navigator.serviceWorker?.register('sw.js'); Snow.start(pref('snow')); Snow.clouds();
-const mapReady = M.initMap({ onLost: () => tab === 'map' && !document.body.hasAttribute('data-over') && goRegion(), onZoomOut: () => tab === 'map' && view.level !== 'region' && goRegion(), onZoomIn: id => tab === 'map' && view.level === 'region' && !document.body.hasAttribute('data-over') && goCity(id), onAlt: (leg, opt) => legDlg(leg, opt), onCity: id => view.level === 'region' && goCity(id), onStop: id => id && stopView(id) }).then(d => { $('#cloud').textContent = d ? `NASA 衛星雲圖，${+d.slice(5, 7)}/${+d.slice(8)} 拍攝` : ''; });
+const mapReady = M.initMap({ onLost: () => tab === 'map' && !document.body.hasAttribute('data-over') && goRegion(), onZoomOut: () => tab === 'map' && view.level !== 'region' && goRegion(), onZoomIn: id => tab === 'map' && view.level === 'region' && !document.body.hasAttribute('data-over') && goCity(id), onAlt: (leg, opt) => legDlg(leg, opt), onCity: id => view.level === 'region' && goCity(id), onStop: id => id && stopView(id), onMark: name => toast(name, 1800) }).then(d => { $('#cloud').textContent = d ? `NASA 衛星雲圖，${+d.slice(5, 7)}/${+d.slice(8)} 拍攝` : ''; });
 mapReady.then(() => pref('relief') || M.setRelief(false));
 const saved = await S.resume();
 if (saved) enter(saved);
 else {
   $('#gate').hidden = false;
-  $('#gate').onsubmit = async e => { e.preventDefault(); const btn = $('#gate button'), msg = $('#gate-msg'); btn.disabled = true; msg.textContent = '解鎖中'; const t = await S.unlock($('#pw').value).catch(() => undefined); btn.disabled = false; if (!t) { msg.textContent = t === null ? '密碼不對，再檢查一次。' : '讀不到行程資料，請確認有連上網路。'; return; } $('#pw').blur(); await settled(); enter(t); };
+  $('#gate').onsubmit = async e => { e.preventDefault(); const btn = $('#gate button'), msg = $('#gate-msg'); btn.disabled = true; const chat = ['正在翻找鑰匙', '正在跟門口的狸貓對暗號', '正在確認你不是狸貓'], tick = setInterval(() => { chat.push(chat.shift()); msg.textContent = chat[0]; }, 900); msg.textContent = chat[0]; const t = await S.unlock($('#pw').value).catch(() => undefined); if (!t) { btn.disabled = false; clearInterval(tick); msg.textContent = t === null ? '密碼不對，再檢查一次。' : '讀不到行程資料，請確認有連上網路。'; return; } $('#pw').blur(); await settled(); await mapReady; clearInterval(tick); enter(t); };
 }

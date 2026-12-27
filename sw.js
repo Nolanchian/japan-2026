@@ -1,5 +1,5 @@
-const SHELL = 'shell-v20', ASSET = 'asset-v1', TILE = 'tile-v1';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'map.js', 'store.js', 'place.js', 'weather.js', 'snow.js', 'trip-data.json', 'manifest.json',
+const SHELL = 'shell-v22', ASSET = 'asset-v1', TILE = 'tile-v1';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'map.js', 'store.js', 'place.js', 'landmarks.js', 'weather.js', 'snow.js', 'trip-data.json', 'manifest.json',
   'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/photoswipe.esm.min.js', 'vendor/photoswipe.css', 'vendor/confetti.js', 'vendor/number-flow.js',
   ...['sun', 'partly', 'cloud', 'fog', 'rain', 'storm', 'snow'].map(k => `vendor/weather/${k}.svg`), 'fonts/outfit-latin-wght-normal.woff2', 'fonts/noto-serif-tc-subset.woff2', 'icons/icon-180.png', 'icons/icon-192.png'];
 const TILE_HOSTS = ['cyberjapandata.gsi.go.jp', 'gibs.earthdata.nasa.gov', 'tiles.mapterhorn.com'];

@@ -1,3 +1,4 @@
+import { LANDMARKS, draw } from './landmarks.js';
 // 地圖：衛星雲圖 → 關西四國 → 城市 → 當日路線
 const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/';
 const REGION = [[132.15, 33.0], [135.75, 35.0]];
@@ -118,7 +119,7 @@ const boundsOf = pts => pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatB
 function settleIn(cam, opts, pad) {
   const { clientWidth: W, clientHeight: H } = map.getContainer();
   let center = cam.center, zoom = cam.zoom; const tr = map.transform.clone(); tr.resize(W, H); tr.setElevation?.(0);
-  const box = { l: innerWidth >= 900 ? pad.left : pad.left * 0.6, r: W - pad.right * 0.6, t: pad.top, b: H - pad.bottom + 14 };
+  const box = { l: innerWidth >= 900 ? pad.left : pad.left * 0.6, r: W - pad.right * 0.6, t: pad.top + (opts.head || 0), b: H - pad.bottom + 14 };
   for (let k = 0; k < 7; k++) {
     tr.setZoom(zoom); tr.setPitch(opts.pitch || 0); tr.setBearing(opts.bearing || 0); tr.setCenter(maplibregl.LngLat.convert(center));
     const s = opts.fit.map(p => tr.locationToScreenPoint(maplibregl.LngLat.convert(p))), x0 = Math.min(...s.map(p => p.x)), x1 = Math.max(...s.map(p => p.x)), y0 = Math.min(...s.map(p => p.y)), y1 = Math.max(...s.map(p => p.y));
@@ -231,12 +232,34 @@ function dodge() {
   for (const p of level === 'region' ? cityPins : stopPins) { const el = p.getElement(), r = (el.querySelector('.board') || el).getBoundingClientRect(); el.classList.toggle('under', level !== 'region' && boxes.some(b => b.width && r.left < b.right + 6 && r.right > b.left - 6 && r.top < b.bottom + 4 && r.bottom + 22 > b.top)); }
 }
 export const tidy = () => { if (map) { dodge(); declutter(); } };
+// 地標：讓路給行程數字和按鈕；原位擠不下就往旁邊挪一點，再不行就藏起來
+let markPins;
+function marks() {
+  if (level !== 'city' && level !== 'day') return [];
+  markPins ||= LANDMARKS.map(l => {
+    const el = document.createElement('button'); el.type = 'button'; el.className = 'mark off'; el.setAttribute('aria-label', l.name); el.innerHTML = draw(l.art); el.onclick = e => { e.stopPropagation(); hooks.onMark(l.name); };
+    return new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(l.ll).addTo(map);
+  });
+  const S = innerWidth < 900 ? 38 : 46, { clientWidth: W, clientHeight: H } = map.getContainer(), used = [...document.querySelectorAll('#hud, #tools, #sheet, #tabs, .stop:not(.under) b')].map(e => e.getBoundingClientRect()).filter(r => r.width), mine = [];
+  for (const p of markPins) {
+    const el = p.getElement(), c = map.project(p.getLngLat()); let at = null;
+    if (c.x > -S && c.x < W + S && c.y > 0 && c.y < H + S) for (const [ox, oy] of [[0, 4], [0, -16], [-S * 0.8, 2], [S * 0.8, 2], [-S * 0.7, -14], [S * 0.7, -14], [-S * 1.25, 0], [S * 1.25, 0], [0, S * 1.1]]) {
+      const r = { left: c.x + ox - S / 2 + 3, right: c.x + ox + S / 2 - 3, top: c.y + oy - S + 2, bottom: c.y + oy };
+      if (r.left < 2 || r.right > W - 2 || r.top < 2 || used.some(u => r.left < u.right && r.right > u.left && r.top < u.bottom && r.bottom > u.top)) continue;
+      at = [ox, oy]; used.push(r); mine.push(r); break;
+    }
+    el.classList.toggle('off', !at); if (at) p.setOffset(at);
+  }
+  return mine;
+}
+// 進城市時一定要入鏡的地標，拿來認方位
+const ANCHOR = { osaka: ['大阪城'], kobe: ['神戶港塔'], kagawa: ['屋島', '高松城'], ehime: ['松山城', '道後溫泉本館'], kochi: ['高知城', '坂本龍馬像'] };
 function declutter() {
   // 靠太近的數字互相推開
   const pos = stopPins.map(p => { const c = map.project(p.getLngLat()); return { x: c.x, y: c.y, ox: 0, oy: 0 }; });
   for (let k = 0; k < 14; k++) for (let i = 0; i < pos.length; i++) for (let j = i + 1; j < pos.length; j++) { const a = pos[i], b = pos[j], dx = b.x + b.ox - a.x - a.ox || 0.01 * (j - i), dy = b.y + b.oy - a.y - a.oy, d = Math.hypot(dx, dy) || 1; if (d < 32) { const m = (32 - d) / 2 / d; a.ox -= dx * m; a.oy -= dy * m; b.ox += dx * m; b.oy += dy * m; } }
   stopPins.forEach((p, i) => p.setOffset([pos[i].ox, pos[i].oy]));
-  const used = stopPins.map(p => p.getElement().querySelector('b').getBoundingClientRect());
+  const used = [...stopPins.map(p => p.getElement().querySelector('b').getBoundingClientRect()), ...marks()]; // 數字最優先，再來是地標，最後才是景點的字
   stopPins.forEach((p, i) => {
     const span = p.getElement().querySelector('span'); span.hidden = false;
     const r = span.getBoundingClientRect();
@@ -254,8 +277,8 @@ export async function toRegion(all, first) {
 export function point(id) { cityPins.forEach(p => p.getElement().classList.toggle('on', p.getElement().dataset.city === id)); }
 export async function toCity(city, items, stops) {
   setLevel('city'); mountains(true); put([]); setStops([]); const known = learn(items), me = ++turn;
-  const inCity = stops.filter(s => dist(s.ll, city.c) < 0.42), pts = inCity.length > 1 ? inCity.map(s => s.ll) : null;
-  await (pts ? flyBounds(boundsOf(pts), { pitch: innerWidth < 900 ? 38 : 56, bearing: -16, extra: 34, maxZoom: 14.2, duration: 2500, fit: pts }) : at({ center: city.c, zoom: city.z, pitch: innerWidth < 900 ? 38 : 56, bearing: -16, duration: 2500 }));
+  const inCity = stops.filter(s => dist(s.ll, city.c) < 0.42), sights = (ANCHOR[city.id] || []).map(n => LANDMARKS.find(l => l.name === n).ll), all = [...inCity.map(s => s.ll), ...sights], pts = all.length > 1 ? all : null;
+  await (pts ? flyBounds(boundsOf(pts), { pitch: innerWidth < 900 ? 38 : 56, bearing: -16, extra: 34, maxZoom: 14.2, duration: 2500, fit: pts, head: 16 }) : at({ center: city.c, zoom: city.z, pitch: innerWidth < 900 ? 38 : 56, bearing: -16, duration: 2500 }));
   await soon(known); if (me !== turn) return;
   setStops(stops); drawRoute(items, true);
 }
@@ -278,9 +301,15 @@ export const center = () => { const c = map.getCenter(); return [+c.lng.toFixed(
 export const resize = () => map?.resize();
 export const zoom = () => map.getZoom();
 
+// 等到地形和圖磚載完、連續幾格都順了才算準備好；最多等 max 毫秒
+export async function quiet(max) {
+  const t0 = performance.now(); let last = t0, good = 0;
+  while (good < 6 && last - t0 < max) { await new Promise(requestAnimationFrame); const n = performance.now(); good = n - last < 45 && !document.body.classList.contains('moving') && map.areTilesLoaded() ? good + 1 : 0; last = n; if (document.visibilityState !== 'visible') return; }
+}
+export const atHome = () => level === 'region' && !!reframe && !map.isMoving();
 // 量一秒的流暢度，太慢就降解析度、關地形
 export async function tune() {
-  let n = 0; const t = performance.now(); while (performance.now() - t < 1500) { await new Promise(requestAnimationFrame); n++; if (document.visibilityState !== 'visible') return false; }
-  if (n / 1.5 > 32) return false;
+  let n = 0; const t = performance.now(); while (performance.now() - t < 800) { await new Promise(requestAnimationFrame); n++; if (document.visibilityState !== 'visible') return false; }
+  if (n / 0.8 > 32) return false;
   map.setPixelRatio(Math.min(devicePixelRatio, 1.25)); relief = false; map.setTerrain(null); return true;
 }
