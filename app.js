@@ -352,12 +352,13 @@ function stopDlg(o) { // 新增或修改：先選做什麼，再拉時間
     <div class="fields"><label>要做什麼<input name="title" required maxlength="60" placeholder="例如：吃霜淇淋" value="${esc(o.title)}"></label></div>
     ${o.practice ? '' : `<div class="fields spot"><label>地點（可以不填）<input name="where" enterkeyhint="search" autocomplete="off" placeholder="例如：羅森 關西機場"></label><p role="status">${here ? `已標好：${esc(here.name)}` : NOPLACE}</p><ul class="hits"></ul><div class="nearby"></div><div class="acts"><button type="button" data-find>找地點</button><button type="button" data-aim>在街道圖上點</button></div></div>`}
     <div class="when"><output>${toTime(m)}</output><div class="ruler"><div class="dots">${track(day)}</div><input type="range" name="min" min="360" max="1440" step="15" value="${Math.max(360, m)}" aria-label="時間"><div class="hrs"><span>6 點</span><span>12 點</span><span>18 點</span><span>24 點</span></div></div><p class="near"></p></div>
-    ${o.practice ? '' : `<div class="fields way"><label>從上一站過來要幾分鐘<input name="way" inputmode="numeric" maxlength="3" placeholder="自己估，例如 20" value="${o.way ?? ''}"></label><p class="eta" role="status"></p></div>`}
+    ${o.practice ? '' : `<div class="fields way"><label>從上一站過來要幾分鐘<input name="way" inputmode="numeric" maxlength="3" placeholder="自己估，例如 20" value="${o.way ?? ''}"></label><p class="eta" role="status"></p><div class="which" role="group" aria-label="用哪個時間" hidden></div></div>`}
     <div class="fields two"><label>哪一天${daySelect(day)}</label><label>每人花費（¥）<input name="cost" inputmode="numeric" placeholder="可以不填" value="${o.cost ?? ''}"></label></div>
     <div class="fields"><label>誰找的<select name="src"><option value="me">自己找的</option><option value="ai" ${(edit ? srcOf(o) : o.src) === 'ai' ? 'selected' : ''}>Claude 找的</option></select></label><label>備註<textarea name="note" rows="2">${esc(o.note)}</textarea></label></div>
     <button type="submit" class="go">${edit ? '儲存' : '加進行程'}</button>`, async f => {
     const data = { src: f.get('src'), type: f.get('type'), title: f.get('title').trim(), time: toTime(+f.get('min')), day: +f.get('day'), cost: num(f.get('cost')), note: f.get('note') };
     const typed = loose ? where.value.trim() : ''; if (loose && !skipped && $('.hits', box).children.length) { skipped = true; box.scrollIntoView({ block: 'center' }); return say('選一個地點。都不是的話，再按一次就先存下來，之後再補。', true); } // 存檔不等搜尋：網路慢或找不到都能先排進去
+    if (box && clash()) { $('.way', dlg).scrollIntoView({ block: 'center' }); return which.firstElementChild.focus({ preventScroll: true }); }
     if (box) { data.way = num(f.get('way')) || null; data.auto = auto; } if (typed) data.q = typed; if (o.place) data.place = o.place; const moved = here && !here.old; if (moved) { data.ll = here.ll; data.q = here.name; data.url = here.url || ''; }
     if (o.practice) { dlg.close(); o.practice(data); return; }
     if (edit) await S.patch(o.id, 'stop', data); else { await S.add('stop', { ...data, mine: true }); party(); }
@@ -368,8 +369,11 @@ function stopDlg(o) { // 新增或修改：先選做什麼，再拉時間
   });
   const box = $('.spot', dlg), where = $('[name=where]', dlg), say = (t, bad) => { const p = $('p', box); p.textContent = t; p.classList.toggle('err', !!bad); };
   // 路上的時間：兩站都有地點就自動算（開車的日子問 OSRM，其他日子比走路和搭車哪個快）；沒有地點，或想自己抓，就填那一格
-  let etaNo = 0, auto = null, before = null; const way = $('[name=way]', dlg);
+  let etaNo = 0, auto = null, before = null, settled = o.way && o.auto ? o.auto.min : null; const way = $('[name=way]', dlg), which = $('.which', dlg);
+  // 先填了分鐘、後來才有地點可以推估：兩個數字不同就問要用哪個。看著自動值自己改的，不用再問
+  const clash = () => { const mine = num(way.value); return !!(before && mine && auto && auto.min !== mine && !(settled != null && Math.abs(settled - auto.min) < 3)); };
   const etaSay = () => { const mine = num(way.value), by = min => `最晚 ${toTime(Math.max(0, +range.value - min))} 從「${before.title}」出發。`; way.placeholder = auto ? `自動：${auto.min} 分` : '自己估，例如 20'; const p = $('.eta', dlg);
+    which.hidden = !clash(); if (!which.hidden) { which.innerHTML = `<button type="button" data-use="mine">我填的 ${mine} 分</button><button type="button" data-use="auto">自動推估 ${auto.min} 分</button>`; return p.textContent = `你填了 ${mine} 分，照地點推估是${auto.how} ${auto.min} 分。要用哪個？`; }
     if (!before) return p.textContent = '這是當天第一站，不用填。'; if (mine) return p.textContent = by(mine) + (auto ? `自動推估是${auto.how} ${auto.min} 分。` : '');
     p.textContent = auto ? `自動推估${auto.how}約 ${auto.min} 分，${by(auto.min)}想自己抓就直接填。` : !here ? '填了地點會自動算，沒填就自己估。' : !llOf(before) ? '上一站沒有地點，沒辦法自動算，可以自己估。' : '這段推估不出來，可以自己估。'; };
   const eta = async prev => { const me = ++etaNo, from = prev && llOf(prev), day = +sel.value; before = prev || null; auto = null; etaSay(); if (!from || !here) return; const r = await (day >= 6 ? P.drive(from, here.ll) : Rail.eta(cityOf(dayOf(day).city).id, from, here.ll)).catch(() => null); if (me !== etaNo || !dlg.open) return; auto = r && { ...r, from: prev.id }; etaSay(); };
@@ -390,7 +394,7 @@ function stopDlg(o) { // 新增或修改：先選做什麼，再拉時間
     $('.hits', box).onclick = e => { const b = e.target.closest('[data-hit]'); if (b) setHere({ ...hits[b.dataset.hit], url: p.url }); };
   }
   if (box) {
-    way.oninput = etaSay; where.oninput = e => { if (!e.isComposing) read(); }; where.addEventListener('compositionend', read); where.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); find(); } }; $('[data-find]', box).onclick = () => find();
+    way.oninput = () => { if (auto) settled = auto.min; etaSay(); }; which.onclick = e => { const u = e.target.closest('[data-use]')?.dataset.use; if (!u) return; settled = auto.min; if (u === 'auto') way.value = ''; etaSay(); }; where.oninput = e => { if (!e.isComposing) read(); }; where.addEventListener('compositionend', read); where.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); find(); } }; $('[data-find]', box).onclick = () => find();
     $('[data-aim]', box).onclick = async () => { const d = +sel.value, prev = stopsOf(d).at(-1); const at = await aim(here?.ll || prev?.ll || cityOf(dayOf(d).city).c, stopsOf(d)); if (at) { where.value = ''; setHere(at); } };
   }
   const range = $('[name=min]', dlg), sel = $('[name=day]', dlg), near = () => {
