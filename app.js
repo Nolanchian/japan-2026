@@ -7,6 +7,12 @@ import * as Snow from './snow.js';
 import PhotoSwipe from './vendor/photoswipe.esm.min.js';
 import confetti from './vendor/confetti.js';
 import './vendor/number-flow.js';
+/* iPhone 桌面 App 剛開時，系統回報的畫面高度會少掉狀態列那一段，底下就空一條。量出差多少，讓畫面補到底 */
+const fillGap = () => {
+  const p = document.createElement('i'); p.style.cssText = 'position:fixed;visibility:hidden;height:env(safe-area-inset-top)'; document.body.append(p); const top = p.offsetHeight; p.remove();
+  const tall = innerHeight > innerWidth ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height), gap = navigator.standalone && top ? tall - innerHeight : 0; document.documentElement.style.setProperty('--gap', (gap > 0 && gap < 100 ? gap : 0) + 'px');
+};
+fillGap(); addEventListener('resize', fillGap); const fullH = () => document.querySelector('#map').clientHeight;
 
 const $ = (q, el = document) => el.querySelector(q), $$ = (q, el = document) => [...el.querySelectorAll(q)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -178,7 +184,7 @@ async function fillBlobs(root) {
 }
 function setSnap(s) { snap = s; document.body.dataset.snap = s; }
 const heightOf = { peek: () => 236, half: () => innerHeight * 0.52, full: () => innerHeight * 0.9 };
-const syncPad = () => M.setPad(innerWidth >= 900 ? 0 : view.level === 'region' ? innerHeight - $('#hero .when').getBoundingClientRect().top : heightOf[snap]() + 64);
+const syncPad = () => M.setPad(innerWidth >= 900 ? 0 : view.level === 'region' ? fullH() - $('#hero .when').getBoundingClientRect().top : heightOf[snap]() + 64);
 let pickCity = null;
 function hero(step) {
   const l = trip.cities; pickCity ??= l.find(c => c.id === trip.days.find(d => d.date === todayStr())?.city) || l[0];
@@ -197,6 +203,7 @@ function hud() {
 const factNo = {}; let saying = 0, hush = () => {};
 const nextFact = c => { const l = trip.facts[c]; factNo[c] = ((factNo[c] ?? Math.floor(Math.random() * l.length)) + 1) % l.length; return l[factNo[c]]; };
 function say(quip, city, min = 5200) { // 回傳收尾函式；落地後多留一下讓人讀完
+  if (document.body.classList.contains('airborne')) return async () => {}; // 飛機或車上已經有一句了
   const el = $('#load'), id = ++saying, f = nextFact(city), q = [...trip.quips[quip]].sort(() => Math.random() - 0.5); let i = 0;
   el.innerHTML = `<b></b><p>${esc(f.t)}</p>`; const b = $('b', el), turn = () => { b.textContent = q[i++ % q.length]; b.style.animation = 'none'; void b.offsetWidth; b.style.animation = ''; };
   hush(); turn(); el.classList.add('on'); document.body.classList.add('busy'); // busy：過場時地圖上不放其他字
@@ -641,9 +648,9 @@ async function takeoff(patience = 4000) {
   document.body.classList.add('airborne'); $('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show');
   if (!await Promise.race([Promise.all([planeArt ??= loadPlane(), M.warm()]).then(l => l.every(Boolean)), wait(patience)])) { el.remove(); document.body.classList.remove('airborne'); return patience > 4000 ? toast('跑道的空照圖抓不到，網路好一點再飛') : goRegion(1200); } // 網路太慢就直接到地圖，下次再飛
   try { localStorage.setItem(flownKey, todayStr()); } catch { /* 無痕模式 */ }
-  const craft = $('div', el), [shade, body] = [$('i', el), $('b', el)], cx = innerWidth / 2, cy = innerHeight / 2; craft.hidden = false;
+  const craft = $('div', el), [shade, body] = [$('i', el), $('b', el)], cx = innerWidth / 2, cy = fullH() / 2; craft.hidden = false;
   let cut; const skip = new Promise((_, no) => { cut = no; }), on = p => Promise.race([p, skip]); skip.catch(() => {}); let live = true; el.onclick = () => { live = false; cut('skip'); M.halt(); }; // 點一下畫面就跳過
-  const pose = (e, nose) => { const h = e * innerHeight * 0.16; body.style.backgroundPositionY = `${Math.round(nose) / 7 * 100}%`; body.style.transform = `translateY(${-h * 0.6}px) scale(${1 + e * 0.12})`; shade.style.transform = `translate(${-h * 0.42}px, ${-h * 0.35}px)`; shade.style.opacity = 1 - e * 0.65; shade.style.filter = `blur(${e * 5}px)`; }; // e：離地多高；影子跟著散開
+  const pose = (e, nose) => { const h = e * fullH() * 0.16; body.style.backgroundPositionY = `${Math.round(nose) / 7 * 100}%`; body.style.transform = `translateY(${-h * 0.6}px) scale(${1 + e * 0.12})`; shade.style.transform = `translate(${-h * 0.42}px, ${-h * 0.35}px)`; shade.style.opacity = 1 - e * 0.65; shade.style.filter = `blur(${e * 5}px)`; }; // e：離地多高；影子跟著散開
   const play = (ms, f) => new Promise(ok => { const t0 = performance.now(), step = () => { const k = Math.min(1, (performance.now() - t0) / ms); if (live) f(k); if (live && k < 1) requestAnimationFrame(step); else ok(); }; step(); }), ease = k => k * k * (3 - 2 * k);
   try {
     let diving = true; const track = () => { if (!diving || !live) return; const p = M.parked(); craft.style.transform = `translate(${p.x - cx}px, ${p.y - cy}px) scale(${p.k})`; requestAnimationFrame(track); }; track(); // 鏡頭往下鑽時，飛機跟著地面一起變大
@@ -659,9 +666,10 @@ async function enter(t) {
   let talk; const late = setTimeout(() => { if ($('#gate').hidden) talk = say('start', any(), 2600); }, 700); await mapReady; clearTimeout(late); if (talk) await talk(); $('#gate').hidden = true; document.title = trip.title;
   for (const id of ['sheet', 'tabs', 'tools']) $('#' + id).hidden = false; setSnap('peek');
   M.setTrip(t); S.onChange(refresh); hud(); W.load(t.days, refresh); let again; try { again = sessionStorage.getItem('refly'); sessionStorage.removeItem('refly'); } catch { /* 無痕模式 */ } await (flown() && !again ? goRegion(1100) : takeoff());
+  const landed = async () => { while (document.body.classList.contains('airborne')) await wait(200); }; await wait(300); await landed(); // 一落地又按重飛的話，等飛完再量流暢度
   // 落地後才載地形，會頓一下：半秒內好了就直接用，沒好才講廢話等它
   const slow = s => { if (s) { document.body.classList.add('lite'); Snow.toggle(false); } }, still = M.quiet(4000); let read = Promise.resolve();
-  if (await Promise.race([still.then(() => 0), wait(600).then(() => 1)])) { const landed = say('start', any(), 4200); await still; slow(await M.tune()); read = landed(); } else M.tune().then(slow);
+  if (await Promise.race([still.then(() => 0), wait(600).then(() => 1)])) { const told = say('start', any(), 4200); await still; await landed(); slow(await M.tune()); read = told(); } else M.tune().then(slow);
   const today = trip.days.find(d => d.date === todayStr()); if (today && view.level === 'region' && tab === 'map' && !tour) goCity(today.city, today.n);
   setInterval(() => document.visibilityState === 'visible' && W.load(t.days, refresh), 36e5);
   S.sync(); setInterval(() => document.visibilityState === 'visible' && S.sync(), 45000); setTimeout(loadRide, 1500);

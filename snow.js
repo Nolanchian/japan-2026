@@ -4,7 +4,7 @@ const cv = document.createElement('canvas'), g = cv.getContext('2d'); cv.id = 's
 const phone = matchMedia('(pointer: coarse)').matches;
 const COL = 7, CAP = 15; let flakes = [], pile = [], W = 0, H = 0, level = 1, on = true, raf = 0, last = 0, edge = null;
 const make = top => { const z = Math.random(); return { x: Math.random() * W, y: top ? -8 : Math.random() * H, z, r: 0.9 + z * 2.3, v: 16 + z * 34, p: Math.random() * 6.3 }; };
-function size() { const k = Math.min(phone ? 1.5 : 2, devicePixelRatio); W = innerWidth; H = innerHeight; cv.width = W * k; cv.height = H * k; g.setTransform(k, 0, 0, k, 0, 0); pile = []; fill(); }
+function size() { const k = Math.min(phone ? 1.5 : 2, devicePixelRatio); W = innerWidth; H = document.querySelector('#map').clientHeight; cv.width = W * k; cv.height = H * k; g.setTransform(k, 0, 0, k, 0, 0); pile = []; fill(); }
 function fill() { const n = Math.round(Math.min(phone ? 48 : 150, W * H / 7600) * level); while (flakes.length < n) flakes.push(make(false)); flakes.length = Math.min(flakes.length, n); }
 function tick(t) {
   raf = requestAnimationFrame(tick); const dt = Math.min(0.05, (t - last) / 1000); if (dt < (phone ? 0.03 : 0.022) || document.body.matches('.moving, .panning')) return; last = t;
