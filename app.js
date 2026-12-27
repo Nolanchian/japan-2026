@@ -575,6 +575,7 @@ document.addEventListener('click', async e => {
     case 'marks': return marksDlg();
     case 'railnote': return openDlg(Rail.note());
     case 'cars': return openDlg(Rail.cars());
+    case 'cash': openDlg(Rail.cars()); return $('#cash', dlg).scrollIntoView({ block: 'start' });
     case 'compare': return compareDlg(d.id);
     case 'shift': return shiftDlg(d.day ? +d.day : S.items().find(x => x.id === d.id).day, d.id);
     case 'edit': return stopDlg(S.items().find(x => x.id === d.id));
