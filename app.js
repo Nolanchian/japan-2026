@@ -212,16 +212,28 @@ async function goRegion(first) {
 }
 const toNow = () => { const b = $('#sheet-body'), n = $('.nx', b); if (n && dayOf(view.day).date === todayStr()) b.scrollTop = n.offsetTop - b.offsetTop - 90; };
 let arriving = Promise.resolve();
+/* 換城市：兩個人開車沿路線過去；點一下畫面就跳過 */
+let lastCity = null, rideArt;
+const loadRide = () => rideArt ??= S.openSealed('images/ride.bin').then(async b => { const u = URL.createObjectURL(b); return await art(u) ? u : null; }).catch(() => { rideArt = undefined; return null; });
+async function ride(from, to) {
+  const u = !M.calm && await Promise.race([loadRide(), wait(900)]); if (!u) return false;
+  const el = document.createElement('div'), q = trip.quips[to.id]; el.id = 'ride'; el.innerHTML = `<div><b></b></div><p>${esc(q[Math.floor(Math.random() * q.length)])}</p>`; const car = $('b', el); car.style.backgroundImage = `url(${u})`; document.body.append(el); document.body.classList.add('airborne');
+  let cut = false; el.onclick = () => { cut = true; M.halt(); }; requestAnimationFrame(() => el.classList.add('on'));
+  await M.drive(from.c, to.c, S.items(), yaw => { car.style.backgroundPositionY = `${Math.max(0, Math.min(12, Math.round((yaw + 14) / 4.5))) / 12 * 100}%`; }, () => cut);
+  el.classList.remove('on'); setTimeout(() => el.remove(), 500); document.body.classList.remove('airborne'); return true;
+}
 async function goCity(id, day) {
+  if (document.body.classList.contains('airborne')) return; const from = lastCity && lastCity !== id && !tour ? cityOf(lastCity) : null; lastCity = id;
   over(false); pickCity = cityOf(id); if (view.city === id) hush();
-  const c = cityOf(id), landed = view.city !== id ? say(id, id) : null; view = { level: 'city', city: id, day: day || c.days[0] }; document.body.dataset.level = 'city'; setSnap('half'); syncPad(); hud(); renderSheet(); $('#sheet-body').scrollTop = 0;
+  const c = cityOf(id), landed = view.city !== id && !from ? say(id, id) : null; view = { level: 'city', city: id, day: day || c.days[0] }; document.body.dataset.level = 'city'; setSnap('half'); syncPad(); hud(); renderSheet(); $('#sheet-body').scrollTop = 0;
   toNow();
   dispatchEvent(new CustomEvent('tour', { detail: 'city' }));
-  await (arriving = M.toCity(c, S.items(view.day), stopsOf(view.day)).then(() => M.quiet(2500)).then(() => landed?.()));
+  if (from) { hush(); await ride(from, c); document.body.dataset.level = 'city'; if (view.city !== id || tab !== 'map') return; }
+  await (arriving = M.toCity(c, S.items(view.day), stopsOf(view.day), from ? 1700 : 2500).then(() => M.quiet(2500)).then(() => landed?.()));
 }
 function goDay(n, wide) {
   hush(); over(false);
-  const c = dayOf(n).city; pickCity = cityOf(c); view = { level: 'day', city: c, day: n, wide: wide ?? view.wide ?? view.level === 'region', whole: true };
+  const c = dayOf(n).city; pickCity = cityOf(c); lastCity = c; view = { level: 'day', city: c, day: n, wide: wide ?? view.wide ?? view.level === 'region', whole: true };
   document.body.dataset.level = 'day'; if (snap === 'peek') setSnap('half'); syncPad(); hud(); renderSheet(); $('#sheet-body').scrollTop = 0;
   toNow();
   dispatchEvent(new CustomEvent('tour', { detail: 'day' }));
@@ -472,7 +484,7 @@ async function photoView(id) {
 const ua = navigator.userAgent, isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const inApp = /Line\/|FBAN|FBAV|Instagram|CriOS|FxiOS|EdgiOS/.test(ua);
 function helpDlg() { openDlg(`<h2>需要什麼</h2><ul class="menu"><li><button type="button" data-act="tour">怎麼用這個地圖</button></li><li><button type="button" data-act="install">放到 iPhone 桌面</button></li><li><button type="button" data-act="marks">地標有哪些、照片是誰拍的</button></li></ul>`); }
-function marksDlg() { openDlg(`<h2>地圖上的地標</h2><p>照片來自 Wikimedia Commons，只裁下建築本身。開場的飛機用 <a href="https://github.com/Flightradar24/fr24-3d-models" target="_blank" rel="noopener">Flightradar24 的開源 A320 模型</a>（GPL-2.0）重新上色算圖。</p><ul class="lic">${LANDMARKS.map(l => { const p = PHOTOS[l.name]; return `<li><b>${esc(l.name)}</b>${p ? `<br><a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(p.t.replace(/ /g, '_'))}" target="_blank" rel="noopener">${esc(p.by)}</a>，${esc(p.lic)}` : ''}</li>`; }).join('')}</ul>`); }
+function marksDlg() { openDlg(`<h2>地圖上的地標</h2><p>照片來自 Wikimedia Commons，只裁下建築本身。開場的飛機用 <a href="https://github.com/Flightradar24/fr24-3d-models" target="_blank" rel="noopener">Flightradar24 的開源 A320 模型</a>（GPL-2.0）重新上色算圖，車子用 <a href="https://github.com/osrf/car_demo" target="_blank" rel="noopener">OSRF 的開源車模</a>（Apache-2.0）。</p><ul class="lic">${LANDMARKS.map(l => { const p = PHOTOS[l.name]; return `<li><b>${esc(l.name)}</b>${p ? `<br><a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(p.t.replace(/ /g, '_'))}" target="_blank" rel="noopener">${esc(p.by)}</a>，${esc(p.lic)}` : ''}</li>`; }).join('')}</ul>`); }
 const SH = { dots: '<circle cx="40" cy="40" r="26"/><path d="M29 40h.01M40 40h.01M51 40h.01" stroke-width="5"/>', share: '<path d="M28 34h-6v32h36V34h-6M40 50V14M29 24l11-11 11 11"/>', add: '<rect x="16" y="16" width="48" height="48" rx="11"/><path d="M40 29v22M29 40h22"/>' };
 function installDlg() {
   const step = (art, t, d) => `<li>${art}<div><b>${t}</b><p>${d}</p></div></li>`, svg = k => `<svg viewBox="0 0 80 80" aria-hidden="true">${SH[k]}</svg>`;
@@ -555,7 +567,7 @@ document.addEventListener('submit', async e => {
   if (f.has('na')) { for (const k of ['na', 'nb']) if (f.get(k).trim()) await S.patch('set_' + k, 'set', { v: f.get(k).trim() }); meSet(f.get('me')); refresh(); }
   document.activeElement?.blur(); renderPage(true); toast('已儲存設定');
 });
-$('#back').onclick = () => goRegion(); $('#help').onclick = helpDlg; $('#fly').onclick = () => { if (!document.body.classList.contains('airborne')) { hush(); takeoff(9000); } }; $('#gear').onclick = settingsDlg;
+$('#back').onclick = () => goRegion(); $('#help').onclick = helpDlg; $('#fly').onclick = () => { if (!document.body.classList.contains('airborne')) { hush(); if (M.alive()) return takeoff(9000); try { sessionStorage.setItem('refly', '1'); } catch { /* 無痕模式 */ } location.reload(); } }; // 手機把地圖的繪圖記憶體收走時，重新載入再飛 $('#gear').onclick = settingsDlg;
 $('#whole').onclick = () => view.whole ? goCity(view.city, view.day) : goDay(view.day, view.wide || false);
 { // 拖曳底頁
   const grip = $('#grip'), order = ['peek', 'half', 'full']; let y0 = null, h0, moved;
@@ -628,27 +640,30 @@ async function takeoff(patience = 4000) {
   document.body.classList.add('airborne'); $('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show');
   if (!await Promise.race([Promise.all([planeArt ??= loadPlane(), M.warm()]).then(l => l.every(Boolean)), wait(patience)])) { el.remove(); document.body.classList.remove('airborne'); return patience > 4000 ? toast('跑道的空照圖抓不到，網路好一點再飛') : goRegion(1200); } // 網路太慢就直接到地圖，下次再飛
   try { localStorage.setItem(flownKey, todayStr()); } catch { /* 無痕模式 */ }
-  $('div', el).hidden = false;
-  const craft = $('div', el), [shade, body] = [$('i', el), $('b', el)], cx = innerWidth / 2, cy = innerHeight / 2; let diving = true;
-  const track = () => { if (!diving) return; const p = M.parked(); craft.style.transform = `translate(${p.x - cx}px, ${p.y - cy}px) scale(${p.k})`; requestAnimationFrame(track); }; track(); // 鏡頭往下鑽時，飛機跟著地面一起變大
-  await M.toRunway(); diving = false; craft.style.transform = ''; await wait(250);
-  const t0 = performance.now(), T = 1500, up = () => { // 滑行到最後抬頭離地：機身換影格，影子往旁邊散開
-    const t = performance.now() - t0, k = Math.max(0, Math.min(1, (t - T * 0.72) / 900)), e = k * k * (3 - 2 * k), h = e * innerHeight * 0.16;
-    body.style.backgroundPositionY = `${Math.round(e * 7) / 7 * 100}%`; body.style.transform = `translateY(${-h * 0.6}px) scale(${1 + e * 0.12})`; shade.style.transform = `translate(${-h * 0.42}px, ${-h * 0.35}px)`; shade.style.opacity = 1 - e * 0.65; shade.style.filter = `blur(${e * 5}px)`;
-    if (k < 1) requestAnimationFrame(up); }; up();
-  await M.roll(T); const flight = goRegion(2000); await wait(500); el.classList.add('cruise'); await wait(850); el.classList.add('gone'); await flight; document.body.classList.remove('airborne'); setTimeout(() => el.remove(), 500);
+  const craft = $('div', el), [shade, body] = [$('i', el), $('b', el)], cx = innerWidth / 2, cy = innerHeight / 2; craft.hidden = false;
+  let cut; const skip = new Promise((_, no) => { cut = no; }), on = p => Promise.race([p, skip]); skip.catch(() => {}); let live = true; el.onclick = () => { live = false; cut('skip'); M.halt(); }; // 點一下畫面就跳過
+  const pose = (e, nose) => { const h = e * innerHeight * 0.16; body.style.backgroundPositionY = `${Math.round(nose) / 7 * 100}%`; body.style.transform = `translateY(${-h * 0.6}px) scale(${1 + e * 0.12})`; shade.style.transform = `translate(${-h * 0.42}px, ${-h * 0.35}px)`; shade.style.opacity = 1 - e * 0.65; shade.style.filter = `blur(${e * 5}px)`; }; // e：離地多高；影子跟著散開
+  const play = (ms, f) => new Promise(ok => { const t0 = performance.now(), step = () => { const k = Math.min(1, (performance.now() - t0) / ms); if (live) f(k); if (live && k < 1) requestAnimationFrame(step); else ok(); }; step(); }), ease = k => k * k * (3 - 2 * k);
+  try {
+    let diving = true; const track = () => { if (!diving || !live) return; const p = M.parked(); craft.style.transform = `translate(${p.x - cx}px, ${p.y - cy}px) scale(${p.k})`; requestAnimationFrame(track); }; track(); // 鏡頭往下鑽時，飛機跟著地面一起變大
+    await on(M.toRunway()); diving = false; craft.style.transform = ''; await on(wait(250));
+    const T = 1500; play(T * 0.72 + 900, k => { const v = ease(Math.max(0, (k * (T * 0.72 + 900) - T * 0.72) / 900)); pose(v, v * 7); }); // 滑行到最後抬頭離地
+    await on(M.roll(T)); const across = M.toKix(2500); await on(wait(500)); el.classList.add('cruise'); await on(wait(1150)); el.classList.remove('cruise'); await on(across);
+    play(800, k => { const v = 1 - ease(k); pose(v, v * 3); }); await on(M.touchdown(1700)); await on(wait(250)); // 降落關西：放低、影子合起來、滑行減速
+  } catch (e) { if (e !== 'skip') console.warn(e); }
+  live = false; M.cruiseOver(); el.classList.add('gone'); const home = goRegion(1700); await wait(500); document.body.classList.remove('airborne'); await home; el.remove();
 }
 async function enter(t) {
   trip = t; document.body.dataset.tab = 'map'; const any = () => t.cities[Math.floor(Math.random() * t.cities.length)].id;
   let talk; const late = setTimeout(() => { if ($('#gate').hidden) talk = say('start', any(), 2600); }, 700); await mapReady; clearTimeout(late); if (talk) await talk(); $('#gate').hidden = true; document.title = trip.title;
   for (const id of ['sheet', 'tabs', 'tools']) $('#' + id).hidden = false; setSnap('peek');
-  M.setTrip(t); S.onChange(refresh); hud(); W.load(t.days, refresh); await (flown() ? goRegion(1100) : takeoff());
+  M.setTrip(t); S.onChange(refresh); hud(); W.load(t.days, refresh); let again; try { again = sessionStorage.getItem('refly'); sessionStorage.removeItem('refly'); } catch { /* 無痕模式 */ } await (flown() && !again ? goRegion(1100) : takeoff());
   // 落地後才載地形，會頓一下：半秒內好了就直接用，沒好才講廢話等它
   const slow = s => { if (s) { document.body.classList.add('lite'); Snow.toggle(false); } }, still = M.quiet(4000); let read = Promise.resolve();
   if (await Promise.race([still.then(() => 0), wait(600).then(() => 1)])) { const landed = say('start', any(), 4200); await still; slow(await M.tune()); read = landed(); } else M.tune().then(slow);
   const today = trip.days.find(d => d.date === todayStr()); if (today && view.level === 'region' && tab === 'map' && !tour) goCity(today.city, today.n);
   setInterval(() => document.visibilityState === 'visible' && W.load(t.days, refresh), 36e5);
-  S.sync(); setInterval(() => document.visibilityState === 'visible' && S.sync(), 45000);
+  S.sync(); setInterval(() => document.visibilityState === 'visible' && S.sync(), 45000); setTimeout(loadRide, 1500);
   S.setWho(meIs()); let seen; try { seen = localStorage.getItem('tour'); } catch { seen = 'done'; }
   if (!seen || !meIs()) await read;
   if (!meIs() && named()) await new Promise(ok => { askWho(ok); dlg.addEventListener('close', () => setTimeout(ok, 60), { once: true }); });

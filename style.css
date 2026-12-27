@@ -222,20 +222,23 @@ body:not([data-level=region]) .sign { transition: none; }
 #load { color: var(--ink); text-shadow: 0 0 6px var(--paper), 0 0 14px var(--paper); } #load::before { background: radial-gradient(closest-side, rgb(245 248 252 / .94) 45%, transparent); }
 
 /* 地標小模型 */
-.mark { width: 38px; height: 38px; z-index: 2; padding: 0; } .mark svg { width: 100%; height: 100%; display: block; overflow: visible; } .mark.off, body:not([data-level=city], [data-level=day]) .mark { display: none; } .busy .mark, .moving .mark, .aiming .mark { opacity: 0; pointer-events: none; }
-@media (min-width: 900px) { .mark { width: 46px; height: 46px; } }
+.mark { width: var(--mk, 38px); height: var(--mk, 38px); z-index: 2; padding: 0; } .mark > span { display: grid; place-items: end center; width: 100%; height: 100%; } .mark small { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 500 10px/1.4 var(--sans); color: #fff; opacity: .88; text-shadow: 0 0 2px var(--halo), 0 0 4px var(--halo), 0 1px 2px var(--halo); } .mark.mute small { display: none; } .mark svg { width: 100%; height: 100%; display: block; overflow: visible; } .mark.off, body:not([data-level=city], [data-level=day]) .mark { display: none; } .busy .mark, .moving .mark, .aiming .mark { opacity: 0; pointer-events: none; }
 
 /* 右上、左上的按鈕在地圖上不墊底：白字加一圈深色暈，和城市標註同一種寫法 */
 body[data-tab=map] :is(#hud, #tools) button { color: #fff; text-shadow: 0 0 4px var(--halo), 0 0 10px var(--halo), 0 1px 3px var(--halo); } body[data-tab=map] #help::before { filter: drop-shadow(0 0 2px var(--halo)) drop-shadow(0 0 5px rgb(20 34 44 / .6)); }
 .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) { background: none; } .maplibregl-compact:not(.maplibregl-compact-show) .maplibregl-ctrl-attrib-button { filter: invert(1) drop-shadow(0 0 3px var(--halo)); opacity: .9; }
 @media (min-width: 900px) { body[data-tab=map]:is([data-level=city], [data-level=day], [data-over]) #hud button { color: var(--ink); text-shadow: none; } } /* 桌面版左上在淺色面板上 */
 
-.mark.photo { display: grid; place-items: end center; } .mark.off.photo { display: none; } .mark.photo img { max-width: 100%; max-height: 100%; filter: drop-shadow(0 2px 3px rgb(20 34 44 / .45)); }
+.mark.photo img { grid-area: 1 / 1; max-width: 100%; max-height: var(--mk, 38px); filter: drop-shadow(0 2px 3px rgb(20 34 44 / .45)); }
 .lic li { padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.5; } .lic a { text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 4px; }
 
 /* 起飛開場 */
 .airborne :is(#hero, #sheet, #tabs, #tools, #hud, #snow, #cloud, .sign) { opacity: 0 !important; pointer-events: none; } :is(#tabs, #tools, #sheet) { transition-property: opacity, height, transform; transition-duration: .45s; }
 #plane { position: fixed; inset: 0; z-index: 8; display: grid; place-items: center; }
 #plane > div { --w: clamp(230px, 62vw, 420px); width: var(--w); height: calc(var(--w) * .778); position: relative; transition: transform .9s cubic-bezier(.4, 0, .6, 1), opacity .5s; } #plane i, #plane b { position: absolute; inset: 0; } #plane i { background: url(images/shadow.webp) center / 100% 100%; } #plane b { background: url(images/plane.webp) 0 0 / 100% 800%; }
-#plane > div[style*=translate] { transition: none; } #plane.cruise i { opacity: 0 !important; transition: opacity .4s; } #plane.gone > div { transform: translate(24vw, -22vh) scale(.1); opacity: 0; } #plane.gone p { opacity: 0; transition: opacity .4s; }
+#plane > div[style*=translate] { transition: none; } #plane.cruise > div { transform: scale(.6); } #plane.cruise i { opacity: 0 !important; transition: opacity .4s; } #plane.gone { pointer-events: none; } #plane.gone > div { transform: scale(.12) !important; opacity: 0; } #plane.gone p { opacity: 0; transition: opacity .4s; }
 #plane p { position: absolute; left: 0; right: 0; bottom: 15vh; text-align: center; font: 700 22px/1.5 var(--ming); color: #fff; text-shadow: 0 0 6px var(--halo), 0 0 18px var(--halo); }
+/* 換城市的車：車子固定在畫面中央，地圖從底下過去 */
+#ride { position: fixed; inset: 0; z-index: 8; } #ride > div { --w: clamp(300px, 88vw, 480px); position: absolute; left: calc(50% - var(--w) / 2); top: calc(50% - var(--w) * 0.3139); width: var(--w); height: calc(var(--w) * 0.7348); transform: scale(.1); opacity: 0; transition: transform .8s cubic-bezier(.3, 0, .2, 1), opacity .35s; } #ride.on > div { transform: none; opacity: 1; }
+#ride b { position: absolute; inset: 0; background: 0 0 / 100% 1300% no-repeat; animation: road .26s ease-in-out infinite alternate; } @keyframes road { to { transform: translateY(-1.5px); } }
+#ride p { position: absolute; left: var(--pad); right: var(--pad); bottom: 13vh; text-align: center; font: 700 22px/1.5 var(--ming); color: #fff; text-shadow: 0 0 6px var(--halo), 0 0 18px var(--halo); opacity: 0; transition: opacity .4s; } #ride.on p { opacity: 1; }

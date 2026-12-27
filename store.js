@@ -39,6 +39,9 @@ async function decryptTrip() {
   const f = await (await fetch('trip-data.json')).json();
   return { f, read: async () => JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: un64(f.iv) }, keys.aes, un64(f.ct)))) };
 }
+export async function openSealed(url) { // 和行程檔同一把鑰匙：公開網址上只看得到亂碼
+  const u = new Uint8Array(await (await fetch(url)).arrayBuffer()); return new Blob([await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(0, 12) }, keys.aes, u.slice(12))], { type: 'image/webp' });
+}
 async function loadRows() {
   const [ks, vs] = await Promise.all([tx('rows', 'readonly', s => s.getAllKeys()), tx('rows', 'readonly', s => s.getAll())]);
   rows = new Map(ks.map((k, i) => [k, vs[i]]));

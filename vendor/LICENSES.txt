@@ -262,3 +262,6 @@ Rendered from the A320 model in https://github.com/Flightradar24/fr24-3d-models 
 
 index.html 飛機按鈕圖示
 Material Icons "flight", Google, Apache-2.0, https://github.com/google/material-design-icons
+
+images/ride.bin
+Rendered from the prius_description model in https://github.com/osrf/car_demo (Apache-2.0), modified; encrypted.
