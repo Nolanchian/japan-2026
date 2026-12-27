@@ -568,7 +568,7 @@ document.addEventListener('submit', async e => {
   if (f.has('na')) { for (const k of ['na', 'nb']) if (f.get(k).trim()) await S.patch('set_' + k, 'set', { v: f.get(k).trim() }); meSet(f.get('me')); refresh(); }
   document.activeElement?.blur(); renderPage(true); toast('已儲存設定');
 });
-$('#back').onclick = () => goRegion(); $('#help').onclick = helpDlg; $('#fly').onclick = () => { if (!document.body.classList.contains('airborne')) { hush(); if (M.alive()) return takeoff(9000); try { sessionStorage.setItem('refly', '1'); } catch { /* 無痕模式 */ } location.reload(); } }; // 手機把地圖的繪圖記憶體收走時，重新載入再飛 $('#gear').onclick = settingsDlg;
+$('#back').onclick = () => goRegion(); $('#help').onclick = helpDlg; $('#fly').onclick = () => { if (!document.body.classList.contains('airborne')) { hush(); if (M.alive()) return takeoff(9000); try { sessionStorage.setItem('refly', '1'); } catch { /* 無痕模式 */ } location.reload(); } }; /* 手機把地圖的繪圖記憶體收走時，重新載入再飛 */ $('#gear').onclick = settingsDlg;
 $('#whole').onclick = () => view.whole ? goCity(view.city, view.day) : goDay(view.day, view.wide || false);
 { // 拖曳底頁
   const grip = $('#grip'), order = ['peek', 'half', 'full']; let y0 = null, h0, moved;
