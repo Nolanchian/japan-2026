@@ -164,7 +164,7 @@ function spring() {
 const tileOf = ([lng, lat], z) => [(lng + 180) / 360 * 2 ** z, (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * 2 ** z].map(Math.floor);
 const fetched = (z, pad) => { const [a, b] = tileOf(RUNWAY, z), [c, d] = tileOf(LIFTOFF, z), all = []; for (let x = a - pad; x <= c + pad; x++) for (let y = d - pad; y <= b + pad; y++) all.push(fetch(TW.replace('{z}', z).replace('{x}', x).replace('{y}', y)).then(r => r.ok, () => false)); return Promise.all(all).then(l => l.every(Boolean)); };
 let ground;
-export const warm = () => ground ??= Promise.all([fetched(14, 1), fetched(15, 1), fetched(16, 1), fetched(17, 1)]).then(l => l.every(Boolean)); // 圖源伺服器有時要等上好幾秒，先抓齊跑道的空照圖才起飛，免得地面破洞
+export const warm = () => ground ??= Promise.all([fetched(14, 1), fetched(15, 1), fetched(16, 1), fetched(17, 1)]).then(l => l.every(Boolean) || (ground = undefined, false)); // 圖源伺服器有時要等上好幾秒，先抓齊跑道的空照圖才起飛，免得地面破洞
 
 export async function toRunway() { setLevel('world'); mountains(false); await fly({ center: RUNWAY, zoom: 16.2, pitch: 48, bearing: -25, duration: 2000, curve: 1.25 }); }
 export const roll = ms => new Promise(ok => { map.once('moveend', ok); map.easeTo({ center: LIFTOFF, duration: ms, easing: k => k * k, essential: true }); });

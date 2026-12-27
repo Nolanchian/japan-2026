@@ -259,3 +259,6 @@ MIT License, Copyright (c) 2025 Anmoldeep Singh
 
 images/plane.webp, images/shadow.webp
 Rendered from the A320 model in https://github.com/Flightradar24/fr24-3d-models (GPL-2.0; originally from FlightGear / FGMEMBERS A320-family), recoloured.
+
+index.html 飛機按鈕圖示
+Material Icons "flight", Google, Apache-2.0, https://github.com/google/material-design-icons

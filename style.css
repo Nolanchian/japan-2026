@@ -52,6 +52,7 @@ body:not([data-tab=map]) :is(#load, #hud, #cloud, #snow) { display: none; }
 
 #hud, #tools { position: fixed; z-index: 7; top: calc(env(safe-area-inset-top) + 6px); display: flex; gap: 8px; } #hud { left: var(--pad); } #tools { right: var(--pad); }
 #hud button, #tools button { min-height: 44px; min-width: 32px; font-size: 15px; font-weight: 500; padding: 0 6px; }
+#fly { width: 44px; display: grid; place-items: center; } body:not([data-tab=map]) #fly { display: none; } @media (prefers-reduced-motion: reduce) { #fly { display: none; } } body[data-tab=map] #fly svg { filter: drop-shadow(0 0 2px var(--halo)) drop-shadow(0 0 5px rgb(20 34 44 / .6)); }
 #help { width: 44px; position: relative; } #help::before { content: ""; position: absolute; inset: 9px; border: 1.5px solid currentColor; border-radius: 50%; }
 #cloud { position: fixed; z-index: 2; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 62px); text-align: center; font-size: 12px; color: var(--ink-2); opacity: 0; transition: opacity .6s; pointer-events: none; } .far #cloud { opacity: 1; }
 
@@ -234,7 +235,7 @@ body[data-tab=map] :is(#hud, #tools) button { color: #fff; text-shadow: 0 0 4px 
 
 /* 起飛開場 */
 .airborne :is(#hero, #sheet, #tabs, #tools, #hud, #snow, #cloud, .sign) { opacity: 0 !important; pointer-events: none; } :is(#tabs, #tools, #sheet) { transition-property: opacity, height, transform; transition-duration: .45s; }
-#plane { position: fixed; inset: 0; z-index: 8; pointer-events: none; display: grid; place-items: center; }
+#plane { position: fixed; inset: 0; z-index: 8; display: grid; place-items: center; }
 #plane > div { --w: clamp(230px, 62vw, 420px); width: var(--w); height: calc(var(--w) * .778); position: relative; transition: transform .9s cubic-bezier(.4, 0, .6, 1), opacity .5s; } #plane i, #plane b { position: absolute; inset: 0; } #plane i { background: url(images/shadow.webp) center / 100% 100%; } #plane b { background: url(images/plane.webp) 0 0 / 100% 800%; }
 #plane > div[style*=translate] { transition: none; } #plane.cruise i { opacity: 0 !important; transition: opacity .4s; } #plane.gone > div { transform: translate(24vw, -22vh) scale(.1); opacity: 0; } #plane.gone p { opacity: 0; transition: opacity .4s; }
 #plane p { position: absolute; left: 0; right: 0; bottom: 15vh; text-align: center; font: 700 22px/1.5 var(--ming); color: #fff; text-shadow: 0 0 6px var(--halo), 0 0 18px var(--halo); }

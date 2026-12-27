@@ -555,7 +555,7 @@ document.addEventListener('submit', async e => {
   if (f.has('na')) { for (const k of ['na', 'nb']) if (f.get(k).trim()) await S.patch('set_' + k, 'set', { v: f.get(k).trim() }); meSet(f.get('me')); refresh(); }
   document.activeElement?.blur(); renderPage(true); toast('已儲存設定');
 });
-$('#back').onclick = () => goRegion(); $('#help').onclick = helpDlg; $('#gear').onclick = settingsDlg;
+$('#back').onclick = () => goRegion(); $('#help').onclick = helpDlg; $('#fly').onclick = () => { if (!document.body.classList.contains('airborne')) { hush(); takeoff(9000); } }; $('#gear').onclick = settingsDlg;
 $('#whole').onclick = () => view.whole ? goCity(view.city, view.day) : goDay(view.day, view.wide || false);
 { // 拖曳底頁
   const grip = $('#grip'), order = ['peek', 'half', 'full']; let y0 = null, h0, moved;
@@ -621,12 +621,12 @@ async function startTour(manual) {
 /* ---- 啟動 ---- */
 /* 開場：鑽進桃園跑道上的飛機，起飛，兩秒到關西。一天只演一次，之後打開直接到地圖 */
 const flownKey = 'flown', flown = () => { try { return localStorage.getItem(flownKey) === todayStr(); } catch { return true; } };
-const art = u => { const i = new Image(); i.src = u; return i.decode().then(() => true, () => false); }, planeArt = flown() ? null : Promise.all([art('images/plane.webp'), art('images/shadow.webp')]).then(l => l.every(Boolean));
-async function takeoff() {
+const art = u => { const i = new Image(); i.src = u; return i.decode().then(() => true, () => false); }, loadPlane = () => Promise.all([art('images/plane.webp'), art('images/shadow.webp')]).then(l => l.every(Boolean)); let planeArt = flown() ? null : loadPlane();
+async function takeoff(patience = 4000) {
   if (M.calm) return goRegion(1200);
   const el = document.createElement('div'); el.id = 'plane'; el.innerHTML = `<div hidden><i></i><b></b></div><p>${esc(trip.quips.start[Math.floor(Math.random() * trip.quips.start.length)])}</p>`; document.body.append(el);
   document.body.classList.add('airborne'); $('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show');
-  if (!await Promise.race([Promise.all([planeArt, M.warm()]).then(l => l.every(Boolean)), wait(4000)])) { el.remove(); document.body.classList.remove('airborne'); return goRegion(1200); } // 網路太慢就直接到地圖，下次再飛
+  if (!await Promise.race([Promise.all([planeArt ??= loadPlane(), M.warm()]).then(l => l.every(Boolean)), wait(patience)])) { el.remove(); document.body.classList.remove('airborne'); return patience > 4000 ? toast('跑道的空照圖抓不到，網路好一點再飛') : goRegion(1200); } // 網路太慢就直接到地圖，下次再飛
   try { localStorage.setItem(flownKey, todayStr()); } catch { /* 無痕模式 */ }
   $('div', el).hidden = false;
   const craft = $('div', el), [shade, body] = [$('i', el), $('b', el)], cx = innerWidth / 2, cy = innerHeight / 2; let diving = true;
