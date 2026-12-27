@@ -4,6 +4,7 @@ import * as M from './map.js';
 import * as S from './store.js';
 import * as W from './weather.js';
 import * as Snow from './snow.js';
+import * as Rail from './rail.js';
 import PhotoSwipe from './vendor/photoswipe.esm.min.js';
 import confetti from './vendor/confetti.js';
 import './vendor/number-flow.js';
@@ -286,7 +287,8 @@ const PAGES = {
       <details class="more"><summary>已付款明細</summary><ul class="exp">${trip.budget.flights.map(f => `<li><span><b>${esc(f[0])}</b><em>兩人</em></span><strong>${ntd(f[1])}</strong></li>`).join('')}${trip.stays.map(s => `<li><span><b>${esc(s.name)}</b><em>${s.date}</em></span><strong>${ntd(s.twd)}</strong></li>`).join('')}<li><span><b>四國租車</b><em>兩人，${trip.carDate}</em></span><strong>${ntd(trip.budget.car)}</strong></li></ul></details>`;
   },
 };
-function renderPage(force) { const p = $('#page'), t = p.scrollTop; if (!force && p.contains(document.activeElement) && document.activeElement.matches('input, select, textarea')) return; const was = p.dataset.tab === tab ? openOnes(p) : []; p.dataset.tab = tab; p.innerHTML = `<div class="wrap">${PAGES[tab]()}</div>`; reopen(p, was); p.scrollTop = t; fillBlobs(p); animate(p); }
+function renderPage(force) { const p = $('#page'), t = p.scrollTop; if (!force && p.contains(document.activeElement) && document.activeElement.matches('input, select, textarea')) return; const was = p.dataset.tab === tab ? openOnes(p) : []; p.dataset.tab = tab; if (tab === 'rail') return Rail.show(p, railCtx()); p.innerHTML = `<div class="wrap">${PAGES[tab]()}</div>`; reopen(p, was); p.scrollTop = t; fillBlobs(p); animate(p); }
+const railCtx = () => ({ city: (trip.days.find(d => d.date === todayStr())?.city) || view.city || pickCity.id, stops: id => cityOf(id).days.flatMap(n => stopsOf(n)), beds: () => trip.stays.map(s => s.ll) });
 function setTab(t) {
   const same = tab === t; tab = t; $('#toast').classList.remove('on'); document.body.dataset.tab = t; hush(); $$('#tabs button').forEach(b => b.toggleAttribute('aria-current', b.dataset.tab === t));
   $('#page').hidden = t === 'map'; $('#sheet').hidden = t !== 'map'; hud();
@@ -345,7 +347,7 @@ function stopDlg(o) { // 新增或修改：先選做什麼，再拉時間
   openDlg(`<h2>${edit ? '修改行程' : '新增行程'}</h2>
     <div class="types" role="radiogroup" aria-label="想做什麼">${Object.entries(TYPES).map(([k, v]) => `<label><input type="radio" name="type" value="${k}" ${k === type ? 'checked' : ''}><span>${icon(k)}${v}</span></label>`).join('')}</div>
     <div class="fields"><label>要做什麼<input name="title" required maxlength="60" placeholder="例如：吃霜淇淋" value="${esc(o.title)}"></label></div>
-    ${o.practice ? '' : `<div class="fields spot"><label>地點<input name="where" enterkeyhint="search" autocomplete="off" placeholder="店名、地址，或貼上地圖網址"></label><p role="status">${here ? `已標好：${esc(here.name)}` : '有地點才會出現在地圖和路線動畫上。'}</p><ul class="hits"></ul><div class="acts"><button type="button" data-find>找地點</button><button type="button" data-aim>在地圖上點</button></div></div>`}
+    ${o.practice ? '' : `<div class="fields spot"><label>地點<input name="where" enterkeyhint="search" autocomplete="off" placeholder="店名、地址，或貼上地圖網址"></label><p role="status">${here ? `已標好：${esc(here.name)}` : '有地點才會出現在地圖和路線動畫上。'}</p><ul class="hits"></ul><div class="nearby"></div><div class="acts"><button type="button" data-find>找地點</button><button type="button" data-aim>在街道圖上點</button></div></div>`}
     <div class="when"><output>${toTime(m)}</output><div class="ruler"><div class="dots">${track(day)}</div><input type="range" name="min" min="360" max="1440" step="15" value="${Math.max(360, m)}" aria-label="時間"><div class="hrs"><span>6 點</span><span>12 點</span><span>18 點</span><span>24 點</span></div></div><p class="near"></p></div>
     <div class="fields two"><label>哪一天${daySelect(day)}</label><label>每人花費（¥）<input name="cost" inputmode="numeric" placeholder="可以不填" value="${o.cost ?? ''}"></label></div>
     <div class="fields"><label>誰找的<select name="src"><option value="me">自己找的</option><option value="ai" ${(edit ? srcOf(o) : o.src) === 'ai' ? 'selected' : ''}>Claude 找的</option></select></label><label>備註<textarea name="note" rows="2">${esc(o.note)}</textarea></label></div>
@@ -362,37 +364,47 @@ function stopDlg(o) { // 新增或修改：先選做什麼，再拉時間
   });
   const box = $('.spot', dlg), where = $('[name=where]', dlg), say = (t, bad) => { const p = $('p', box); p.textContent = t; p.classList.toggle('err', !!bad); };
   const setHere = h => { here = h; loose = false; $('.hits', box).innerHTML = ''; say(`已標好：${h.name}`); const t = $('[name=title]', dlg); if (!t.value.trim() && h.name !== '地圖上的位置') t.value = h.name.slice(0, 60); };
+  let typing, asked = 0; const metres = ll => { const p = stopsOf(+sel.value).at(-1); if (!p) return ''; const m = Math.hypot((ll[0] - p.ll[0]) * 92000, (ll[1] - p.ll[1]) * 111000); return m > 60000 ? '' : `離${p.title} ${m < 950 ? Math.max(10, Math.round(m / 10) * 10) + ' 公尺' : (m / 1000).toFixed(1) + ' 公里'}`; };
+  const nearby = () => { const l = stopsOf(+sel.value).filter((s, i, a) => s.id !== o.id && a.findIndex(x => x.title === s.title) === i); $('.nearby', box).innerHTML = l.length ? `<span>就在這裡：</span>${l.map((s, i) => `<button type="button" data-by="${i}">${esc(s.title)}</button>`).join('')}` : ''; $('.nearby', box).onclick = e => { const b = e.target.closest('[data-by]'); if (b) { where.value = ''; const s = l[b.dataset.by]; here = { ll: s.ll, name: s.title }; loose = false; $('.hits', box).innerHTML = ''; say(`已標好：${s.title}`); } }; };
   const read = () => { // 貼上網址或座標就直接認，不用按鈕
     const t = where.value.trim(), p = P.parse(t); loose = !!t; $('.hits', box).innerHTML = '';
     if (p.ll) return setHere({ ll: p.ll, name: p.name || '地圖上的位置', url: p.url });
     if (p.short) return say('短網址讀不到位置。請打開它，複製店名貼過來；或在 Google 地圖長按店家，複製那串座標。', true);
-    if (t) say('按「找地點」搜尋。'); else say(here ? `已標好：${here.name}` : '有地點才會出現在地圖和路線動畫上。');
+    clearTimeout(typing); if (t) { say('搜尋中'); typing = setTimeout(() => find(true), 450); } else say(here ? `已標好：${here.name}` : '有地點才會出現在地圖和路線動畫上。');
   };
-  async function find() {
-    const p = P.parse(where.value); if (p.ll || p.short) return read(); if (!p.name) return where.focus();
-    say('搜尋中'); let hits; try { hits = await P.search(p.name, cityOf(dayOf(+sel.value).city).c); } catch (e) { return say(`${e.message}，可以改用「在地圖上點」。`, true); }
-    if (!hits.length) return say('找不到。換日文店名試試，或用「在地圖上點」。', true);
-    say('選一個（資料：OpenStreetMap、國土地理院）'); $('.hits', box).innerHTML = hits.map((h, i) => `<li><button type="button" data-hit="${i}"><b>${esc(h.name)}</b><span>${esc(h.sub)}</span></button></li>`).join('');
+  async function find(quick) {
+    clearTimeout(typing); const p = P.parse(where.value); if (p.ll || p.short) return read(); if (!p.name) return quick === true || where.focus();
+    const me = ++asked, day = +sel.value, base = stopsOf(day).at(-1)?.ll || cityOf(dayOf(day).city).c; say('搜尋中'); let hits; try { hits = await P.search(p.name, base, quick === true); } catch (e) { return me === asked && say(quick === true ? '按「找地點」搜尋。' : `${e.message}，可以改用「在街道圖上點」。`, quick !== true); }
+    if (me !== asked || !loose) return; if (!hits.length) return quick === true ? say('還沒找到。打完整一點，或按「找地點」再找一次。') : say('找不到。換日文店名試試，或用「在街道圖上點」。', true);
+    say('選一個（資料：OpenStreetMap、國土地理院）'); $('.hits', box).innerHTML = hits.map((h, i) => `<li><button type="button" data-hit="${i}"><b>${esc(h.name)}</b><span>${esc([metres(h.ll), h.sub].filter(Boolean).join('，'))}</span></button></li>`).join('');
     $('.hits', box).onclick = e => { const b = e.target.closest('[data-hit]'); if (b) setHere({ ...hits[b.dataset.hit], url: p.url }); };
   }
   if (box) {
-    where.oninput = read; where.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); find(); } }; $('[data-find]', box).onclick = find;
-    $('[data-aim]', box).onclick = async () => { const d = +sel.value, prev = stopsOf(d).at(-1); const ll = await aim(here?.ll || prev?.ll || cityOf(dayOf(d).city).c); if (ll) { where.value = ''; setHere({ ll, name: '地圖上的位置' }); } };
+    where.oninput = e => { if (!e.isComposing) read(); }; where.addEventListener('compositionend', read); where.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); find(); } }; $('[data-find]', box).onclick = () => find();
+    $('[data-aim]', box).onclick = async () => { const d = +sel.value, prev = stopsOf(d).at(-1); const at = await aim(here?.ll || prev?.ll || cityOf(dayOf(d).city).c, stopsOf(d)); if (at) { where.value = ''; setHere(at); } };
   }
   const range = $('[name=min]', dlg), sel = $('[name=day]', dlg), near = () => {
     const v = +range.value, l = S.items(+sel.value).filter(x => x.id !== o.id), prev = l.filter(x => !/\//.test(x.time) && toMin(x.time) <= v).at(-1), next = l.find(x => toMin(x.time) > v && !/\//.test(x.time));
     $('output', dlg).textContent = toTime(v); $('.dots', dlg).innerHTML = track(+sel.value);
     $('.near', dlg).textContent = [prev && `接在「${prev.title}」之後`, next && `${next.time}「${next.title}」之前`].filter(Boolean).join('，');
   };
-  range.oninput = sel.onchange = near; near();
+  range.oninput = near; sel.onchange = () => { near(); if (box) nearby(); }; near(); if (box) nearby();
 }
 // 暫時收起表單，讓人把地圖移到要的位置；表單內容留在 dlg 裡，回來時還在
-function aim(ll) {
+const STREET = 'https://tiles.openfreemap.org/styles/bright', RASTER = { version: 8, sources: { osm: { type: 'raster', tileSize: 256, maxzoom: 19, tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' } }, layers: [{ id: 'osm', type: 'raster', source: 'osm' }] };
+const spotName = p => p['name:ja'] || p['name:nonlatin'] || p.name || '';
+function aim(ll, stops = []) { // 選位置用街道圖，看得到路名和店名；衛星圖分不出街道
   return new Promise(ok => {
-    const bar = document.createElement('div'); bar.id = 'aim'; bar.innerHTML = '<i></i><div><p>移動地圖，把目標放到十字上</p><button type="button">取消</button><button type="button" class="go">就是這裡</button></div>';
-    const back = M.aim(ll), end = v => { bar.remove(); document.body.classList.remove('aiming'); back(); dlg.showModal(); ok(v); };
+    const bar = document.createElement('div'); bar.id = 'aim'; bar.innerHTML = '<div class="street"></div><i></i><div class="bar"><p role="status">移動地圖對準十字，或直接點店名。</p><a target="_blank" rel="noopener">用 Google 地圖看這裡</a><button type="button">取消</button><button type="button" class="go">就是這裡</button></div>';
     document.body.classList.add('aiming'); document.body.append(bar); dlg.close();
-    const [no, yes] = $$('button', bar); no.onclick = () => end(null); yes.onclick = () => end(M.center());
+    const map = new maplibregl.Map({ container: $('.street', bar), style: STREET, center: ll, zoom: 16.4, minZoom: 5, maxZoom: 20, attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, fadeDuration: 100 }); map.touchZoomRotate.disableRotation();
+    let pick = null, plain = false; const fallback = () => { if (!plain) { plain = true; map.setStyle(RASTER); } }, late = setTimeout(() => map.isStyleLoaded() || fallback(), 7000); map.on('error', e => { if (/openfreemap/.test(e.error?.url || e.error?.message || '') && !map.isStyleLoaded()) fallback(); });
+    for (const [n, s] of stops.entries()) { const b = document.createElement('div'); b.className = 'stop'; b.innerHTML = `<b>${n + 1}</b><span>${esc(s.title)}</span>`; new maplibregl.Marker({ element: b }).setLngLat(s.ll).addTo(map); }
+    const named = pt => { if (plain || !map.isStyleLoaded()) return []; const at = map.project(pt); return map.queryRenderedFeatures([[at.x - 150, at.y - 150], [at.x + 150, at.y + 150]]).filter(f => f.sourceLayer === 'poi' && f.geometry.type === 'Point' && spotName(f.properties)).map(f => { const q = map.project(f.geometry.coordinates); return { name: spotName(f.properties), ll: f.geometry.coordinates, d: Math.hypot(q.x - at.x, q.y - at.y) }; }).sort((x, y) => x.d - y.d); };
+    const tell = () => { const c = map.getCenter(); $('a', bar).href = `https://www.google.com/maps/search/?api=1&query=${c.lat.toFixed(6)},${c.lng.toFixed(6)}`; if (pick && Math.hypot(pick.ll[0] - c.lng, pick.ll[1] - c.lat) > 2e-5) pick = null; const near = [...new Set(named(c).map(x => x.name))].slice(0, 2); $('p', bar).textContent = pick ? `選了：${pick.name}` : near.length ? `附近：${near.join('、')}` : '移動地圖對準十字，或直接點店名。'; };
+    tell(); map.on('moveend', tell); map.on('idle', tell); map.on('click', e => { const hit = named(e.lngLat).find(x => x.d < 34); pick = hit || null; map.easeTo({ center: hit ? hit.ll : e.lngLat, duration: 300 }); });
+    const end = go => { const c = map.getCenter(), out = go && { ll: [+c.lng.toFixed(6), +c.lat.toFixed(6)], name: pick?.name || '地圖上的位置' }; clearTimeout(late); map.remove(); bar.remove(); document.body.classList.remove('aiming'); dlg.showModal(); ok(out || null); };
+    const [no, yes] = $$('button', bar).filter(b => b.parentElement.className === 'bar'); no.onclick = () => end(false); yes.onclick = () => end(true);
   });
 }
 /* 睡過頭或提早出門：從某一項開始，後面一起挪 */
@@ -546,6 +558,7 @@ document.addEventListener('click', async e => {
     case 'pick': { const i = $('#picker'); i.value = ''; i.dataset.day = d.day; i.dataset.stay = d.stay || ''; i.dataset.ref = d.ref || ''; i.dataset.item = d.item || ''; i.multiple = !d.stay; return i.click(); }
     case 'insert': return tour?.practice ? tour.practice(d) : stopDlg({ day: +d.day, time: d.time });
     case 'marks': return marksDlg();
+    case 'railnote': return openDlg(Rail.note());
     case 'compare': return compareDlg(d.id);
     case 'shift': return shiftDlg(d.day ? +d.day : S.items().find(x => x.id === d.id).day, d.id);
     case 'edit': return stopDlg(S.items().find(x => x.id === d.id));

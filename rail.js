@@ -1,0 +1,79 @@
+// 鐵道分頁：五座城市的路線圖，點一站，圖上每一站就寫從那裡過來要幾分鐘
+const NS = 'http://www.w3.org/2000/svg', esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const CHANGE = 4, THROUGH = [['TK', 'YG'], ['G', 'I'], ['O', 'U']]; // 轉一次車加 4 分；這三組路線的車會直接開過去，不用換
+const far = (a, b) => Math.hypot((a[0] - b[0]) * 0.83, a[1] - b[1]) * 111;
+let data, el, ctx, city = null, from = null, to = null, reach = null, box = { x: 0, y: 0, k: 1 };
+const $ = q => el.querySelector(q), picked = {}, seen = {};
+
+function solve(d, start) { // 狀態是「在哪一站、坐哪條線」，轉車才算得出來
+  const n = d.lines.length, id = (s, l) => s * n + l, link = new Map(), add = (a, b, t, l) => (link.get(a) || link.set(a, []).get(a)).push([b, t, l]);
+  const at = d.st.map(() => new Set()); for (const [a, b, t, l] of d.e) { add(id(a, l), id(b, l), t, l); add(id(b, l), id(a, l), t, l); at[a].add(l); at[b].add(l); }
+  at.forEach((ls, s) => { for (const a of ls) for (const b of ls) if (a !== b) add(id(s, a), id(s, b), THROUGH.some(p => p.includes(d.lines[a].id) && p.includes(d.lines[b].id)) ? 0 : CHANGE, -1); });
+  for (const [a, b, t] of d.w) for (const [x, y] of [[a, b], [b, a]]) for (const p of at[x]) for (const q of at[y]) add(id(x, p), id(y, q), t, -2);
+  const best = new Map(), prev = new Map(), open = [...at[start]].map(l => [0, id(start, l)]); open.forEach(o => best.set(o[1], 0));
+  while (open.length) { let m = 0; for (let i = 1; i < open.length; i++) if (open[i][0] < open[m][0]) m = i; const [t, u] = open.splice(m, 1)[0]; if (t > best.get(u)) continue; for (const [v, w, how] of link.get(u) || []) if (t + w < (best.get(v) ?? 1e9) - 1e-6) { best.set(v, t + w); prev.set(v, [u, how]); open.push([t + w, v]); } }
+  const end = s => [...at[s]].map(l => id(s, l)).sort((a, b) => (best.get(a) ?? 1e9) - (best.get(b) ?? 1e9))[0];
+  return { min: d.st.map((_, s) => s === start ? 0 : Math.max(1, Math.round(best.get(end(s)) ?? NaN))), path(s) { const out = []; let u = end(s); while (prev.has(u)) { const [p, how] = prev.get(u); out.unshift({ a: Math.floor(p / n), b: Math.floor(u / n), how }); u = p; } return out; } };
+}
+function legs(d, s) { // 把一站一站併成「哪條線，坐到哪」
+  const out = []; for (const x of reach.path(s)) { if (x.how === -1) continue; const last = out.at(-1); if (last && last.how === x.how && x.how >= 0) { last.b = x.b; last.st.push(x.b); } else out.push({ how: x.how, a: x.a, b: x.b, st: [x.a, x.b] }); } return out;
+}
+const near = (d, ll) => d.st.map((s, i) => [far(s.g, ll), i]).sort((a, b) => a[0] - b[0])[0];
+
+function draw() {
+  const d = data[city], walk = d.w.map(([a, b]) => { let m = 1e9, r; for (const p of d.st[a].p) for (const q of d.st[b].p) { const l = Math.hypot(p[0] - q[0], p[1] - q[1]); if (l < m) { m = l; r = [p, q]; } } return `<path class="w" d="M${r[0][0]} ${r[0][1]}L${r[1][0]} ${r[1][1]}"/>`; }).join('');
+  $('svg').innerHTML = `<g>${walk}${d.lines.map((l, i) => `<path class="l" data-l="${i}" d="${l.d}" stroke="${l.color}"/>`).join('')}<g class="hi"></g>${d.st.map((s, i) => `<g class="s" data-s="${i}">${s.p.length > 1 ? `<path class="j" d="M${s.p.map(p => p[0] + ' ' + p[1]).join('L')}"/>` : ''}${s.p.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="10.500" stroke="${p[2].length + s.p.length > 2 ? '#33261f' : d.lines[p[2][0]].color}"/><text class="m" x="${p[0]}" y="${p[1] + 3.6}"></text>`).join('')}<text class="n" x="${s.t[0]}" y="${s.t[1] + 4}" text-anchor="${s.t[2]}">${esc(s.n)}</text></g>`).join('')}</g>`;
+}
+function place() { $('svg > g')?.setAttribute('transform', `translate(${box.x.toFixed(1)} ${box.y.toFixed(1)}) scale(${box.k.toFixed(4)})`); seen[city] = { ...box }; }
+const size = () => { const r = $('svg').getBoundingClientRect(); return [r.width, r.height]; }, fit = () => { const [w, h] = size(), b = data[city].box; return Math.min(w / b[2], h / b[3]); };
+function clamp() { const [w, h] = size(), b = data[city].box, one = (v, lo, len, view) => { const a = view * 0.5 - (lo + len) * box.k, z = view * 0.5 - lo * box.k; return Math.max(a, Math.min(z, v)); }; box.x = one(box.x, b[0], b[2], w); box.y = one(box.y, b[1], b[3], h); }
+function center(k) { const [w, h] = size(), p = data[city].st[from].p[0]; box = { k, x: w / 2 - p[0] * k, y: h * 0.45 - p[1] * k }; const b = data[city].box; for (const [ax, i, v] of [['x', 0, w], ['y', 1, h]]) { const len = b[i + 2] * k; box[ax] = len < v ? (v - len) / 2 - b[i] * k : Math.max(v - (b[i] + b[i + 2]) * k, Math.min(-b[i] * k, box[ax])); } place(); } // 開始時不要露出圖外的空白
+function zoom(cx, cy, f) { const k = Math.max(fit() * 0.95, Math.min(2.6, box.k * f)), q = k / box.k; box = { k, x: cx - (cx - box.x) * q, y: cy - (cy - box.y) * q }; clamp(); place(); }
+
+function paint() {
+  const d = data[city], s = d.st[from]; reach = solve(d, from); picked[city] = from;
+  el.querySelectorAll('.s').forEach((g, i) => { g.classList.toggle('from', i === from); g.querySelectorAll('.m').forEach(t => { t.textContent = i === from ? '' : reach.min[i]; }); });
+  const lines = [...new Set(d.e.filter(e => e[0] === from || e[1] === from).map(e => e[3]))].filter(l => d.lines[l].d);
+  $('.who').innerHTML = `<b>${esc(s.n)}</b><span>${lines.map(l => `<i style="background:${d.lines[l].color}">${esc(d.lines[l].name)}</i>`).join('')}</span>`;
+  const spots = []; for (const x of ctx.stops(city)) { const i = d.st.map((s, i) => [far(s.g, x.ll), i]).filter(q => q[0] < 1.6).sort((a, b) => a[0] * 13 + reach.min[a[1]] - b[0] * 13 - reach.min[b[1]])[0]?.[1]; if (i !== undefined && i !== from && !spots.includes(i)) spots.push(i); }
+  $('.spots').innerHTML = spots.map(i => `<button type="button" data-to="${i}">${esc(d.st[i].n)}<em>${reach.min[i]} 分</em></button>`).join(''); $('.spots').hidden = !spots.length;
+  if (to === from) to = null; route();
+}
+function route() {
+  const d = data[city]; el.querySelectorAll('[data-to]').forEach(b => b.toggleAttribute('aria-current', +b.dataset.to === to)); $('svg').classList.toggle('routed', to !== null); $('.hi').innerHTML = '';
+  if (to === null) { el.querySelectorAll('.on').forEach(g => g.classList.remove('on')); $('.trip').textContent = '圖上數字是從這站搭過去的分鐘數，點別站可以換起點。上面是行程裡離景點最方便的站。'; return; }
+  const l = legs(d, to), on = new Set(l.flatMap(x => x.st)); el.querySelectorAll('.s').forEach((g, i) => g.classList.toggle('on', on.has(i))); el.querySelectorAll('.l').forEach(p => p.classList.toggle('on', l.some(x => x.how === +p.dataset.l)));
+  { const p = [...on].flatMap(i => d.st[i].p), x = p.map(q => q[0]), y = p.map(q => q[1]), [w, h] = size(), a = Math.min(...x) - 30, b = Math.min(...y) - 30, W = Math.max(...x) + 90 - a, H = Math.max(...y) + 30 - b, k = Math.max(fit(), Math.min(1.3, w / W, h / H)); box = { k, x: (w - W * k) / 2 - a * k, y: (h - H * k) / 2 - b * k }; place(); } // 整段路線都看得到
+  $('.trip').innerHTML = l.map(x => x.how === -2 ? `走到${esc(d.st[x.b].n)}` : `<i style="background:${d.lines[x.how].color}"></i>${esc(d.lines[x.how].name)}到${esc(d.st[x.b].n)}`).join('，') + `，共約 ${reach.min[to]} 分。`;
+}
+function open(id) {
+  city = id; to = null; const d = data[id]; el.querySelectorAll('[data-c]').forEach(b => b.toggleAttribute('aria-current', b.dataset.c === id));
+  from = picked[id] ?? ctx.beds().map(ll => near(d, ll)).sort((a, b) => a[0] - b[0])[0][1];
+  draw(); if (seen[id]) { box = { ...seen[id] }; place(); } else center(Math.max(fit(), 0.92)); paint();
+}
+export function note() {
+  const d = data[city], est = d.lines.filter(l => l.est).map(l => l.name);
+  return `<h2>時間怎麼算的</h2><p>主要車站之間用時刻表上實際的發車和到站時間，中間的小站按距離分配，會有一兩分鐘的誤差。</p><p>轉一次車加 ${CHANGE} 分，站外走路轉車另外算。沒有算等車的時間，郊外的車有些 15 到 30 分才一班。</p>${est.length ? `<p>${esc(est.join('、'))}查不到完整時刻，是按距離和同類路線的速度估的。</p>` : ''}<p class="hint">時刻參考 NAVITIME、ジョルダン、駅探；車站資料來自 <a href="https://github.com/Seo-4d696b75/station_database" target="_blank" rel="noopener">station_database</a>（CC BY-SA 4.0）。</p>`;
+}
+function gestures(svg) {
+  const pts = new Map(); let moved = 0, gap = 0;
+  const xy = e => { const r = svg.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }, spread = () => { const [a, b] = [...pts.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  svg.addEventListener('pointerdown', e => { if (!pts.size) moved = 0; pts.set(e.pointerId, xy(e)); if (pts.size === 2) { gap = spread(); moved = 99; } });
+  svg.addEventListener('pointermove', e => { const was = pts.get(e.pointerId); if (!was) return; const now = xy(e); const dx = now[0] - was[0], dy = now[1] - was[1];
+    if (pts.size === 1) { moved += Math.hypot(dx, dy); if (moved > 7) { if (!svg.hasPointerCapture(e.pointerId)) svg.setPointerCapture(e.pointerId); box.x += dx; box.y += dy; clamp(); place(); } pts.set(e.pointerId, now); }
+    else { pts.set(e.pointerId, now); const [a, b] = [...pts.values()], g = spread(); box.x += dx / 2; box.y += dy / 2; zoom((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, g / gap); gap = g; } });
+  const up = e => { if (!pts.delete(e.pointerId) || pts.size || moved > 7 || e.type !== 'pointerup') return; const [x, y] = xy(e), q = [(x - box.x) / box.k, (y - box.y) / box.k]; let m = 26 / Math.min(1, box.k), hit = null; // 手指粗，找最近的站
+    data[city].st.forEach((s, i) => { for (const p of s.p) { const l = Math.hypot(p[0] - q[0], p[1] - q[1]); if (l < m) { m = l; hit = i; } } const w = s.n.length * 11, a = s.t[2] === 'start' ? 0 : s.t[2] === 'end' ? w : w / 2; if (q[0] > s.t[0] - a - 4 && q[0] < s.t[0] - a + w + 4 && Math.abs(q[1] - s.t[1]) < 9 && m > 9) { m = 9; hit = i; } }); if (hit !== null && hit !== from) { from = hit; to = null; paint(); } };
+  svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+  svg.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = xy(e); if (e.ctrlKey || !e.deltaX && Math.abs(e.deltaY) >= 1) zoom(x, y, Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.0022))); else { box.x -= e.deltaX; box.y -= e.deltaY; clamp(); place(); } }, { passive: false });
+}
+export async function show(page, c) { // 換頁或同步重畫都不重建，圖停在原來的位置
+  ctx = c; if (el && el.parentElement === page) { if (data) paint(); return; }
+  if (!el) {
+    el = document.createElement('div'); el.className = 'rail'; el.innerHTML = `<div class="cities" role="group" aria-label="城市"></div><svg xmlns="${NS}" role="img" aria-label="鐵道路線圖"></svg><div class="info"><p class="who"></p><div class="spots"></div><p class="trip"></p><button type="button" class="why" data-act="railnote">時間怎麼算的</button></div>`;
+    gestures($('svg')); el.addEventListener('click', e => { const b = e.target.closest('button'); if (b?.dataset.c) open(b.dataset.c); else if (b?.dataset.to) { to = +b.dataset.to === to ? null : +b.dataset.to; route(); } }); new ResizeObserver(() => { if (data && city && el.isConnected) { clamp(); place(); } }).observe($('svg'));
+  }
+  page.replaceChildren(el); if (!data) try { data = await (await fetch('rail.json')).json(); } catch { $('.trip').textContent = '路線圖還沒下載好，連上網路再開一次。'; return; }
+  if (!$('.cities').children.length) $('.cities').innerHTML = Object.entries(data).map(([id, d]) => `<button type="button" data-c="${id}">${d.name}</button>`).join('');
+  if (el.isConnected) open(city || c.city);
+}

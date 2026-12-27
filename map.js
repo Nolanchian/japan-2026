@@ -356,12 +356,6 @@ export async function toDay(items, stops, animate = true) {
   drawRoute(items, animate);
 }
 export const toPlace = ll => (setLevel('day'), mountains(true), at({ center: ll, zoom: 16.2, pitch: 58, bearing: -20, duration: 2200 }));
-// 選位置時正上方往下看；結束後鏡頭回到原來的地方
-export function aim(ll) {
-  const was = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() }, land = landed, tap = e => map.easeTo({ center: e.lngLat, duration: 350 });
-  map.stop(); map.jumpTo({ center: ll, zoom: 15.5, pitch: 0, bearing: 0 }); map.on('click', tap);
-  return () => { map.off('click', tap); map.stop(); map.jumpTo(was); landed = land; };
-}
 export const center = () => { const c = map.getCenter(); return [+c.lng.toFixed(5), +c.lat.toFixed(5)]; };
 export const resize = () => map?.resize();
 export const zoom = () => map.getZoom();
