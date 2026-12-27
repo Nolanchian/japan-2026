@@ -232,18 +232,18 @@ function dodge() {
   for (const p of level === 'region' ? cityPins : stopPins) { const el = p.getElement(), r = (el.querySelector('.board') || el).getBoundingClientRect(); el.classList.toggle('under', level !== 'region' && boxes.some(b => b.width && r.left < b.right + 6 && r.right > b.left - 6 && r.top < b.bottom + 4 && r.bottom + 22 > b.top)); }
 }
 export const tidy = () => { if (map) { dodge(); declutter(); } };
-// 地標：讓路給行程數字和按鈕；原位擠不下就往旁邊挪一點，再不行就藏起來
-let markPins;
+// 地標：讓路給行程數字和按鈕；最多只挪 20 像素左右，挪太遠方位就不準了，寧可先藏，放大後再出現
+let markPins; const key = new Set(['大阪城', '通天閣', '神戶港塔', '六甲山', '高松城', '松山城', '高知城']); // 代表地標可以多挪一點
 function marks() {
   if (level !== 'city' && level !== 'day') return [];
   markPins ||= LANDMARKS.map(l => {
     const el = document.createElement('button'); el.type = 'button'; el.className = 'mark off'; el.setAttribute('aria-label', l.name); el.innerHTML = draw(l.art); el.onclick = e => { e.stopPropagation(); hooks.onMark(l.name); };
-    return new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(l.ll).addTo(map);
+    return Object.assign(new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(l.ll).addTo(map), { name: l.name });
   });
-  const S = innerWidth < 900 ? 38 : 46, { clientWidth: W, clientHeight: H } = map.getContainer(), used = [...document.querySelectorAll('#hud, #tools, #sheet, #tabs, .stop:not(.under) b')].map(e => e.getBoundingClientRect()).filter(r => r.width), mine = [];
+  const S = (innerWidth < 900 ? 38 : 46) * (map.getZoom() < 11.6 ? 0.8 : 1), { clientWidth: W, clientHeight: H } = map.getContainer(), used = [...document.querySelectorAll('#hud, #tools, #sheet, #tabs, .stop:not(.under) b')].map(e => e.getBoundingClientRect()).filter(r => r.width), mine = [];
   for (const p of markPins) {
-    const el = p.getElement(), c = map.project(p.getLngLat()); let at = null;
-    if (c.x > -S && c.x < W + S && c.y > 0 && c.y < H + S) for (const [ox, oy] of [[0, 4], [0, -16], [-S * 0.8, 2], [S * 0.8, 2], [-S * 0.7, -14], [S * 0.7, -14], [-S * 1.25, 0], [S * 1.25, 0], [0, S * 1.1]]) {
+    const el = p.getElement(), c = map.project(p.getLngLat()); let at = null; el.style.width = el.style.height = S + 'px';
+    if (c.x > -S && c.x < W + S && c.y > 0 && c.y < H + S) for (const [ox, oy] of [[0, 3], [0, -10], [-12, 0], [12, 0], [-19, 0], [19, 0], [-14, -12], [14, -12], [0, -22], ...(key.has(p.name) ? [[-27, 2], [27, 2], [0, -28], [-24, -14], [24, -14]] : [])]) {
       const r = { left: c.x + ox - S / 2 + 3, right: c.x + ox + S / 2 - 3, top: c.y + oy - S + 2, bottom: c.y + oy };
       if (r.left < 2 || r.right > W - 2 || r.top < 2 || used.some(u => r.left < u.right && r.right > u.left && r.top < u.bottom && r.bottom > u.top)) continue;
       at = [ox, oy]; used.push(r); mine.push(r); break;
