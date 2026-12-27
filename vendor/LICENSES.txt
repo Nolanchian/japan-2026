@@ -255,3 +255,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 mapcn https://github.com/AnmolSaini16/mapcn (MapRoute 的做法移植到 map.js)
 MIT License, Copyright (c) 2025 Anmoldeep Singh
+
+
+images/plane.webp, images/shadow.webp
+Rendered from the A320 model in https://github.com/Flightradar24/fr24-3d-models (GPL-2.0; originally from FlightGear / FGMEMBERS A320-family), recoloured.

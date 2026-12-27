@@ -1,5 +1,5 @@
 import * as P from './place.js';
-import { LANDMARKS, PHOTOS, sticker } from './landmarks.js';
+import { LANDMARKS, PHOTOS } from './landmarks.js';
 import * as M from './map.js';
 import * as S from './store.js';
 import * as W from './weather.js';
@@ -472,7 +472,7 @@ async function photoView(id) {
 const ua = navigator.userAgent, isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const inApp = /Line\/|FBAN|FBAV|Instagram|CriOS|FxiOS|EdgiOS/.test(ua);
 function helpDlg() { openDlg(`<h2>需要什麼</h2><ul class="menu"><li><button type="button" data-act="tour">怎麼用這個地圖</button></li><li><button type="button" data-act="install">放到 iPhone 桌面</button></li><li><button type="button" data-act="marks">地標有哪些、照片是誰拍的</button></li></ul>`); }
-function marksDlg() { openDlg(`<h2>地圖上的地標</h2><p>照片來自 Wikimedia Commons，只裁下建築本身。</p><ul class="lic">${LANDMARKS.map(l => { const p = PHOTOS[l.name]; return `<li><b>${esc(l.name)}</b>${p ? `<br><a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(p.t.replace(/ /g, '_'))}" target="_blank" rel="noopener">${esc(p.by)}</a>，${esc(p.lic)}` : ''}</li>`; }).join('')}</ul>`); }
+function marksDlg() { openDlg(`<h2>地圖上的地標</h2><p>照片來自 Wikimedia Commons，只裁下建築本身。開場的飛機用 <a href="https://github.com/Flightradar24/fr24-3d-models" target="_blank" rel="noopener">Flightradar24 的開源 A320 模型</a>（GPL-2.0）重新上色算圖。</p><ul class="lic">${LANDMARKS.map(l => { const p = PHOTOS[l.name]; return `<li><b>${esc(l.name)}</b>${p ? `<br><a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(p.t.replace(/ /g, '_'))}" target="_blank" rel="noopener">${esc(p.by)}</a>，${esc(p.lic)}` : ''}</li>`; }).join('')}</ul>`); }
 const SH = { dots: '<circle cx="40" cy="40" r="26"/><path d="M29 40h.01M40 40h.01M51 40h.01" stroke-width="5"/>', share: '<path d="M28 34h-6v32h36V34h-6M40 50V14M29 24l11-11 11 11"/>', add: '<rect x="16" y="16" width="48" height="48" rx="11"/><path d="M40 29v22M29 40h22"/>' };
 function installDlg() {
   const step = (art, t, d) => `<li>${art}<div><b>${t}</b><p>${d}</p></div></li>`, svg = k => `<svg viewBox="0 0 80 80" aria-hidden="true">${SH[k]}</svg>`;
@@ -621,13 +621,20 @@ async function startTour(manual) {
 /* ---- 啟動 ---- */
 /* 開場：鑽進桃園跑道上的飛機，起飛，兩秒到關西。一天只演一次，之後打開直接到地圖 */
 const flownKey = 'flown', flown = () => { try { return localStorage.getItem(flownKey) === todayStr(); } catch { return true; } };
-const planeArt = sticker({ name: '關西機場' }, 420);
+const art = u => { const i = new Image(); i.src = u; return i.decode().then(() => true, () => false); }, planeArt = flown() ? null : Promise.all([art('images/plane.webp'), art('images/shadow.webp')]).then(l => l.every(Boolean));
 async function takeoff() {
-  const art = await Promise.race([planeArt, wait(1500)]); if (!art || M.calm) return goRegion(1200);
+  if (M.calm || !await Promise.race([planeArt, wait(2000)])) return goRegion(1200);
   try { localStorage.setItem(flownKey, todayStr()); } catch { /* 無痕模式 */ }
-  const el = document.createElement('div'); el.id = 'plane'; el.innerHTML = `<i></i><img src="${art}" alt=""><p>${esc(trip.quips.start[Math.floor(Math.random() * trip.quips.start.length)])}</p>`; document.body.append(el); document.body.classList.add('airborne'); $('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show');
-  const to = c => { void el.offsetWidth; el.className = c; };
-  to('near'); await M.toRunway(); to('near roll'); await wait(850); to('near up'); await wait(150); await goRegion(2000); to('near up gone'); document.body.classList.remove('airborne'); setTimeout(() => el.remove(), 700);
+  const el = document.createElement('div'); el.id = 'plane'; el.innerHTML = `<div><i></i><b></b></div><p>${esc(trip.quips.start[Math.floor(Math.random() * trip.quips.start.length)])}</p>`; document.body.append(el);
+  document.body.classList.add('airborne'); $('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show');
+  const craft = $('div', el), [shade, body] = [$('i', el), $('b', el)], cx = innerWidth / 2, cy = innerHeight / 2; let diving = true;
+  const track = () => { if (!diving) return; const p = M.parked(); craft.style.transform = `translate(${p.x - cx}px, ${p.y - cy}px) scale(${p.k})`; requestAnimationFrame(track); }; track(); // 鏡頭往下鑽時，飛機跟著地面一起變大
+  await M.toRunway(); diving = false; craft.style.transform = ''; await wait(250);
+  const t0 = performance.now(), T = 1500, up = () => { // 滑行到最後抬頭離地：機身換影格，影子往旁邊散開
+    const t = performance.now() - t0, k = Math.max(0, Math.min(1, (t - T * 0.72) / 900)), e = k * k * (3 - 2 * k), h = e * innerHeight * 0.16;
+    body.style.backgroundPositionY = `${Math.round(e * 7) / 7 * 100}%`; body.style.transform = `translateY(${-h * 0.6}px) scale(${1 + e * 0.12})`; shade.style.transform = `translate(${-h * 0.42}px, ${-h * 0.35}px)`; shade.style.opacity = 1 - e * 0.65; shade.style.filter = `blur(${e * 5}px)`;
+    if (k < 1) requestAnimationFrame(up); }; up();
+  await M.roll(T); const flight = goRegion(2000); await wait(500); el.classList.add('cruise'); await wait(850); el.classList.add('gone'); await flight; document.body.classList.remove('airborne'); setTimeout(() => el.remove(), 500);
 }
 async function enter(t) {
   trip = t; document.body.dataset.tab = 'map'; const any = () => t.cities[Math.floor(Math.random() * t.cities.length)].id;

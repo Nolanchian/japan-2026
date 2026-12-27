@@ -1,7 +1,7 @@
 import { LANDMARKS, draw, sticker } from './landmarks.js';
 // 地圖：衛星雲圖 → 關西四國 → 城市 → 當日路線
 const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/';
-const TW = 'https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}', RUNWAY = [121.2381, 25.0719];
+const TW = 'https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}', RUNWAY = [121.23574, 25.070474], LIFTOFF = [121.241963, 25.075345];
 const REGION = [[132.15, 33.0], [135.75, 35.0]];
 export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const setLevel = l => { level = l; document.body.dataset.level = l; };
@@ -161,11 +161,14 @@ function spring() {
   if (Math.abs(to[0] - c.lng) + Math.abs(to[1] - c.lat) > 0.002) map.easeTo({ center: to, duration: 420 });
 }
 /* ---- 開場：鑽進桃園機場跑道上的飛機 ---- */
+const tileOf = ([lng, lat], z) => [(lng + 180) / 360 * 2 ** z, (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * 2 ** z].map(Math.floor);
 export function warm() { // 使用者打密碼時先把跑道的空照圖抓好
-  const z = 15, n = 2 ** z, x = Math.floor((RUNWAY[0] + 180) / 360 * n), y = Math.floor((1 - Math.asinh(Math.tan(RUNWAY[1] * Math.PI / 180)) / Math.PI) / 2 * n);
-  for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) fetch(TW.replace('{z}', z).replace('{x}', x + i).replace('{y}', y + j)).catch(() => {});
+  const [a, b] = tileOf(RUNWAY, 17), [c, d] = tileOf(LIFTOFF, 17);
+  for (let x = a - 1; x <= c + 1; x++) for (let y = d - 1; y <= b + 1; y++) fetch(TW.replace('{z}', 17).replace('{x}', x).replace('{y}', y)).catch(() => {});
 }
-export async function toRunway() { setLevel('world'); mountains(false); await fly({ center: RUNWAY, zoom: 14.4, pitch: 48, bearing: -25, duration: 1700, curve: 1.25 }); }
+export async function toRunway() { setLevel('world'); mountains(false); await fly({ center: RUNWAY, zoom: 16.2, pitch: 48, bearing: -25, duration: 2000, curve: 1.25 }); }
+export const roll = ms => new Promise(ok => { map.once('moveend', ok); map.easeTo({ center: LIFTOFF, duration: ms, easing: k => k * k, essential: true }); });
+export const parked = () => { const p = map.project(RUNWAY); return { x: p.x, y: p.y, k: Math.min(1, 2 ** (map.getZoom() - 16.2)) }; }; // 停在跑道上的飛機現在該畫在哪、多大
 
 export function setTrip(t) {
   trip = t;
