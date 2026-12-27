@@ -198,9 +198,9 @@ export async function drive(from, to, items, pose, stopped) {
 
 /* ---- 開場：鑽進桃園機場跑道上的飛機 ---- */
 const tileOf = ([lng, lat], z) => [(lng + 180) / 360 * 2 ** z, (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * 2 ** z].map(Math.floor);
-const fetched = (url, from, to, z, pad) => { const [a, b] = tileOf(from, z), [c, d] = tileOf(to, z), all = []; for (let x = a - pad; x <= c + pad; x++) for (let y = d - pad; y <= b + pad; y++) all.push(fetch(url.replace('{z}', z).replace('{x}', x).replace('{y}', y)).then(r => r.ok, () => false)); return Promise.all(all).then(l => l.every(Boolean)); };
+const fetched = (url, from, to, z, pad) => { const [a, b] = tileOf(from, z), [c, d] = tileOf(to, z), all = []; for (let x = a - pad; x <= c + pad; x++) for (let y = d - pad; y <= b + pad; y++) all.push(fetch(url.replace('{z}', z).replace('{x}', x).replace('{y}', y)).then(r => r.ok || r.status === 404, () => false)); return Promise.all(all); }; // 海面本來就有幾張沒有圖
 let ground;
-export const warm = () => ground ??= Promise.all([14, 15, 16, 17].flatMap(z => [fetched(TW, RUNWAY, LIFTOFF, z, 1), fetched(GSI, KIX, KIX_END, z, 1)])).then(l => l.every(Boolean) || (ground = undefined, false)); // 圖源伺服器有時要等上好幾秒，先抓齊兩座機場的空照圖才起飛，免得地面破洞
+export const warm = () => ground ??= Promise.all([14, 15, 16, 17].flatMap(z => [fetched(TW, RUNWAY, LIFTOFF, z, 1), fetched(GSI, KIX, KIX_END, z, 1)])).then(l => l.flat()).then(l => l.filter(Boolean).length > l.length * 0.9 || (ground = undefined, false)); // 圖源伺服器有時要等上好幾秒，先抓齊兩座機場的空照圖才起飛，免得地面破洞
 
 const strip = o => fly({ zoom: 16.2, pitch: 48, bearing: -25, curve: 1.25, ...o }); // 兩條跑道方向幾乎一樣，同一架飛機都對得上
 export function toRunway() { setLevel('world'); mountains(false); reframe = null; still(true); return strip({ center: RUNWAY, duration: 2000 }).then(() => { if (level === 'world' && map.getZoom() < 15) map.jumpTo({ center: RUNWAY, zoom: 16.2, pitch: 48, bearing: -25 }); }); } // 鏡頭被打斷就直接擺到跑道上
