@@ -384,7 +384,7 @@ function stopDlg(o) { // 新增或修改：先選做什麼，再拉時間
   };
   async function find(quick) {
     clearTimeout(typing); const p = P.parse(where.value); if (p.ll || p.short) return read(); if (!p.name) return quick === true || where.focus();
-    const me = ++asked, day = +sel.value, base = stopsOf(day).at(-1)?.ll || cityOf(dayOf(day).city).c; say('搜尋中'); let hits; try { hits = await P.search(p.name, base, quick === true); } catch (e) { return me === asked && say(quick === true ? '按「找地點」搜尋。' : `${e.message}，可以改用「在街道圖上點」。`, quick !== true); }
+    const me = ++asked, day = +sel.value, base = stopsOf(day).at(-1)?.ll || cityOf(dayOf(day).city).c; say('搜尋中'); let hits; try { hits = await P.search(p.name, base, quick === true); } catch (e) { return me === asked && say(quick === true ? '按「找地點」搜尋。' : `${e.message}，或改用「在街道圖上點」。`, quick !== true); }
     if (me !== asked || !loose) return; if (!hits.length) return quick === true ? say('還沒找到。打完整一點，或按「找地點」再找一次。') : say('找不到。可以按「在街道圖上點」，或直接存，地點之後再補。', true);
     say(hits.length > 1 && hits[0].by ? '同一帶有好幾家，不確定是哪家可以按「在街道圖上點」對照。' : '選一個（資料：OpenStreetMap、維基百科、國土地理院）'); $('.hits', box).innerHTML = hits.map((h, i) => `<li><button type="button" data-hit="${i}"><b>${esc(h.name)}</b><span>${esc([h.only ? '附近找不到這家店，先標在這裡' : h.by ? `離${h.by} ${h.km < 0.95 ? Math.max(10, Math.round(h.km * 100) * 10) + ' 公尺' : h.km.toFixed(1) + ' 公里'}` : metres(h.ll), h.sub].filter(Boolean).join('，'))}</span></button></li>`).join('');
     $('.hits', box).onclick = e => { const b = e.target.closest('[data-hit]'); if (b) setHere({ ...hits[b.dataset.hit], url: p.url }); };

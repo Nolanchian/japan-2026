@@ -45,19 +45,19 @@ const gsi = async q => (await get(`https://msearch.gsi.go.jp/address-search/Addr
 const has = (h, w) => (h.name + h.sub).replace(/\s/g, '').includes(w), tidyName = s => s.replace(/(支店|本店|店)$/, '');
 export async function search(q, near, quick) { // quick：邊打邊找，只問允許這樣用的 Photon 和維基
   q = q.trim(); const key = quick + q + near.map(v => v.toFixed(2)); if (seen.has(key)) return seen.get(key);
-  let failed = 0; const tryIt = async f => { try { return await f(); } catch { failed++; return []; } }, { sign, rest, all } = await toJa(q);
+  let failed = 0; const tryIt = async f => { try { return await f(); } catch { await new Promise(ok => setTimeout(ok, 700)); try { return await f(); } catch { failed++; return []; } } }, { sign, rest, all } = await toJa(q);
   // 「店名＋地點」要拆開：先找到地點在哪，再找它旁邊的那家店。整句丟出去找不到時，不能只拿店名亂配
   let shop = sign, spot = tidyName(rest); if (!sign && /\s/.test(rest)) { const w = rest.split(' '); shop = w[0]; spot = tidyName(w.slice(1).join(' ')); } if (sign && !rest) spot = ''; const same = s => s.replace(/[\s・]/g, ''), exact = h => same(h.name) === same(all) ? 0 : h.name.startsWith(all) ? 1 : h.name.includes(all) ? 2 : 3;
   let hits = (await tryIt(() => photon(all, near))).filter(h => !spot || !shop || (has(h, shop) && has(h, spot)) || h.name.replace(/\s/g, '') === all.replace(/\s/g, ''));
   if (!shop && !hits.some(h => !exact(h))) hits = [...hits, ...await tryIt(() => photon(all, near, 0.5))]; // 景點本身要排得上來，不能只有它旁邊的停車場
   if (shop && spot && hits.length < 3) {
     const l = await tryIt(() => photon(spot, near)); let at = l.find(h => h.name.includes(spot)) || (await tryIt(() => wiki(spot)))[0] || l.find(h => away(h.ll, near) < 40); if (!at && !quick) at = (await tryIt(() => osm(spot)))[0] || (await tryIt(() => gsi(spot)))[0];
-    if (at) { const by = (await tryIt(() => photon(shop, at.ll, 0))).map(h => ({ ...h, km: away(h.ll, at.ll), by: at.name })).filter(h => h.km < 4 && (!sign || has(h, sign.slice(0, 4)))).sort((a, b) => a.km - b.km); hits = [...hits, ...by]; if (!by.length) hits.push({ ...at, only: true }); }
+    if (at) { const by = (await tryIt(() => photon(shop, at.ll, 0))).map(h => ({ ...h, km: away(h.ll, at.ll), by: at.name })).filter(h => h.km < 4 && (!sign || has(h, sign.slice(0, 4)))).sort((a, b) => a.km - b.km); hits = [...hits, ...by]; if (!by.length) { if (failed) throw new Error('網路不穩，沒查完，請再按一次「找地點」'); hits.push({ ...at, only: true }); } }
   }
   if (!hits.length && !shop) hits = await tryIt(() => wiki(q)); if (!hits.length && all !== q) hits = await tryIt(() => photon(q, near));
   if (!hits.length && !quick) for (const go of [() => osm(all), () => wiki(q), () => gsi(rest || q)]) { hits = await tryIt(go); if (hits.length) break; }
   if (!hits.length && failed > 1) throw new Error('現在連不上搜尋服務');
   const names = new Set(); hits = hits.filter(h => { const k = h.name + h.ll.map(v => v.toFixed(4)); return !names.has(k) && names.add(k); }); if (!spot || !shop) hits.sort((a, b) => exact(a) - exact(b) || away(a.ll, near) - away(b.ll, near));
-  hits = hits.slice(0, 8); if (hits.length || !quick) seen.set(key, hits); return hits;
+  hits = hits.slice(0, 8); if (!failed && (hits.length || !quick)) seen.set(key, hits); return hits;
 }
 export async function drive(a, b) { const j = await get(`https://router.project-osrm.org/route/v1/driving/${a};${b}?overview=false`); return j.code === 'Ok' ? { how: '開車', min: Math.max(1, Math.round(j.routes[0].duration / 60)) } : null; }
