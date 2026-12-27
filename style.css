@@ -5,7 +5,7 @@
 :root {
   --night: #edf3fa; --paper: #f5f8fc; --deep: #dde7f2;
   --ink: #33261f; --ink-2: rgb(51 38 31 / .8); --ink-3: rgb(51 38 31 / .68); --line: rgb(51 38 31 / .16); --line-2: rgb(51 38 31 / .42);
-  --shu: #ad4526; --ice: #25706d; --btn: #54649a; --car: #4d9f8c; --bus: #d0883f; --walk: #9483c6; --halo: #14222c;
+  --shu: #ad4526; --ice: #25706d; --btn: #54649a; --car: #6474c4; --bus: #d0883f; --walk: #a07f22; --halo: #14222c;
   --tabs: calc(54px + env(safe-area-inset-bottom)); --pad: 22px; --ease: cubic-bezier(.22, 1, .36, 1);
   --sans: Outfit, "PingFang TC", "Hiragino Sans", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
   --ming: Ming, "Hiragino Mincho ProN", "Songti TC", "Noto Serif TC", "PMingLiU", serif;
@@ -31,7 +31,7 @@ svg { width: 23px; height: 23px; flex: none; fill: none; stroke: currentColor; s
 #clouds { position: fixed; inset: -30%; z-index: 1; pointer-events: none; opacity: 0; transition: opacity 1.6s, transform 3s cubic-bezier(.5, 0, .3, 1); }
 #clouds i { position: absolute; inset: 0; background-size: 900px 900px; animation: drift 140s linear infinite; } #clouds i + i { background-size: 1500px 1500px; animation: drift2 230s linear infinite; opacity: .6; }
 @keyframes drift { to { background-position: 900px 300px; } } @keyframes drift2 { to { background-position: 1500px -500px; } }
-body[data-level=region]:not(.far) #clouds { opacity: .36; } body[data-level=city] #clouds, body[data-level=day] #clouds { transform: scale(2.6); opacity: 0; transition: opacity 2.2s .5s, transform 3.2s cubic-bezier(.5, 0, .3, 1); }
+body[data-level=region]:not(.far) #clouds { opacity: .2; } body[data-level=city] #clouds, body[data-level=day] #clouds { transform: scale(2.6); opacity: 0; transition: opacity 2.2s .5s, transform 3.2s cubic-bezier(.5, 0, .3, 1); }
 .maplibregl-ctrl-attrib { font: 11px/1.5 var(--sans); max-width: 76vw; color: var(--ink); } .maplibregl-ctrl-attrib.maplibregl-compact { background: rgb(245 248 252 / .9); } .maplibregl-ctrl-attrib-inner { color: var(--ink) !important; } .maplibregl-ctrl-attrib a { color: var(--ink) !important; } .maplibregl-ctrl-attrib-button { background-color: transparent !important; opacity: .7; }
 .maplibregl-ctrl-top-left { top: calc(env(safe-area-inset-top) + 54px); left: 4px; }
 
