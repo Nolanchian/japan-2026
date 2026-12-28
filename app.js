@@ -113,15 +113,13 @@ const shareOf = e => { const f = forOf(e), me = meIs(); return e.cat === 'settle
 /* ---- 預算（只算自己的份，新台幣） ---- */
 function budget() {
   const b = trip.budget, r = rate(), all = S.items(), ex = S.list('expense'), set = id => { const v = S.list('set').find(x => x.id === 'set_' + id)?.v; return v ? +v : null; };
-  const byDay = Object.fromEntries(trip.days.map(d => [d.n, 0])), sum = { move: 0, eat: 0, fun: 0 }; let unknown = 0;
+  const byDay = Object.fromEntries(trip.days.map(d => [d.n, 0])), sum = { move: 0, eat: 0, fun: 0 };
   for (const it of all) {
-    let v = it.kind === 'leg' ? legCost(it) : it.cost;
-    if (it.kind === 'leg' && chosen(it)?.mode !== 'plane' && (v == null || v === '')) unknown++;
-    v = paidTwd(it) ?? (+v || 0) * r; if (!v) continue;
+    const v = paidTwd(it) ?? (+it.cost || 0) * r; if (!v) continue; // 只算自己填的，方案上的票價只當參考
     sum[it.kind === 'leg' ? 'move' : typeOf(it) === 'eat' ? 'eat' : 'fun'] += v; byDay[it.day] += v;
   }
   for (const e of ex) { if (e.cat === 'pre' || e.cat === 'settle') continue; const v = e.cur === 'TWD' ? +e.amount : e.amount * r, each = v * shareOf(e); sum[e.cat] += each; byDay[e.day] += each; }
-  return { r, byDay, unknown, rows: [
+  return { r, byDay, rows: [
     { id: 'flight', name: '機票', used: b.flight / 2, cap: b.flight / 2, paid: true },
     { id: 'stay', name: '住宿', used: b.stay / 2, cap: b.stay / 2, paid: true },
     { id: 'move', name: '交通', used: sum.move + b.car / 2, cap: b.transport / 2 },
@@ -296,7 +294,7 @@ const PAGES = {
     const line = (e, whole) => { const f = forOf(e), k = whole ? 1 : shareOf(e); return `<li><button type="button" class="row" data-exp="${e.id}"><span><b>${esc(e.title)}</b> <em>${e.cat === 'settle' ? `${esc(nameOf(e.paid))}還${esc(nameOf(e.for))}` : by(e.paid) + (f === 'both' ? both(money(e, 1)) : f === 'own' ? '' : `，算${esc(nameOf(f))}`)}</em></span><strong>${money(e, k)}</strong></button></li>`; };
     const spent = S.items().filter(it => +it.cost), row = it => `<li><button type="button" class="row" data-${it.kind === 'leg' ? 'leg' : 'stop'}="${it.id}"><span><b>${esc(it.title)}</b> <em>${pair(it) ? by(it.payer) + both(cash({ ...it, twd: paidTwd(it) != null && { v: paidTwd(it) * 2, c: it.cost } }, paidTwd(it) != null ? it.cost : it.cost * 2)) : it.payer ? '各付各的' : by()}</em></span><strong>${cash(it, it.cost)}</strong></button></li>`;
     const mine = ex.filter(shareOf), rest = ex.filter(e => !shareOf(e)), me = meIs();
-    return `<h2>預算</h2><div class="curs" role="group" aria-label="金額顯示">${[['', '照付款幣別'], ['TWD', '全部台幣'], ['JPY', '全部日圓']].map(([k, v]) => `<button type="button" data-act="showcur" data-id="${k}" aria-pressed="${ls('showcur') === k}">${v}</button>`).join('')}</div>${ls('showcur') ? `<p class="hint">用 1 日圓＝${b.r} 台幣換算，實際刷卡金額會不太一樣。</p>` : ''}<p class="big"><b>${roll('all', used)}</b><span>${me ? `${esc(nameOf(me))}的份` : '一個人的份'}，含還沒搭的交通估計</span></p>
+    return `<h2>預算</h2><div class="curs" role="group" aria-label="金額顯示">${[['', '照付款幣別'], ['TWD', '全部台幣'], ['JPY', '全部日圓']].map(([k, v]) => `<button type="button" data-act="showcur" data-id="${k}" aria-pressed="${ls('showcur') === k}">${v}</button>`).join('')}</div>${ls('showcur') ? `<p class="hint">用 1 日圓＝${b.r} 台幣換算，實際刷卡金額會不太一樣。</p>` : ''}<p class="big"><b>${roll('all', used)}</b><span>${me ? `${esc(nameOf(me))}的份` : '一個人的份'}，只算已經記下來的</span></p>
       <div class="gauges">${b.rows.map(gauge).join('')}</div>
       <button type="button" class="addbtn" data-act="expense">記一筆花費</button>
       ${ex.length || spent.length ? `<h3>結算</h3><p class="owe">${due.net ? `<span><b>${esc(nameOf(due.net > 0 ? 'b' : 'a'))}</b> 給 <b>${esc(nameOf(due.net > 0 ? 'a' : 'b'))}</b></span><strong>${ntd(Math.abs(due.net))}</strong><button type="button" data-act="settle">已還</button>` : '<span>互不相欠</span>'}</p>${due.blank ? `<p class="hint">${due.blank} 筆還沒寫誰付的，沒有算進來。</p>` : ''}
@@ -342,7 +340,7 @@ function legDlg(id, show) {
       <label class="opt"><input type="radio" name="pick" value="own" ${cur === 'own' ? 'checked' : ''}><span class="oh"><b>自己填</b></span>
       <span class="own"><select name="ownMode" aria-label="方式">${Object.entries(MODES).map(([k, v]) => `<option value="${k}" ${it.ownMode === k ? 'selected' : ''}>${v}</option>`).join('')}</select><input name="ownName" placeholder="怎麼去" value="${esc(it.ownName)}"><input name="ownDur" placeholder="多久" value="${esc(it.ownDur)}"></span></label></div>
     ${it.mine ? `<div class="fields two"><label>從哪裡到哪裡<input name="title" required value="${esc(it.title)}"></label><label>哪一天${daySelect(it.day)}</label></div>` : ''}
-    <div class="fields two"><label>出發時間<input name="time" value="${esc(it.time)}"></label>${costBox(it, '不填用估計')}</div>${payBox(it)}
+    <div class="fields two"><label>出發時間<input name="time" value="${esc(it.time)}"></label>${costBox(it)}</div>${payBox(it)}
     <div class="fields"><label>備註、訂位代號<textarea name="memo" rows="2">${esc(it.memo)}</textarea></label></div>${ticketStrip(refOf(it))}
     <div class="acts">${it.nav ? `<a href="${it.nav}" target="_blank" rel="noopener">用 Google 地圖導航</a>` : ''}${it.mine ? '<button type="button" data-act="del" data-id="' + id + '">刪除</button>' : ''}</div>
     <button type="submit" class="go">儲存</button>`, async f => {
