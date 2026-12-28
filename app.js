@@ -19,6 +19,8 @@ const $ = (q, el = document) => el.querySelector(q), $$ = (q, el = document) => 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const yen = n => '¥' + Math.round(n).toLocaleString(), ntd = n => 'NT$' + Math.round(n).toLocaleString();
 const mapsLink = q => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
+// 只給座標，Google 只會顯示一個點；用店名查、限定在座標附近，才有店家資料，也不會跑到別家分店
+const mapsStop = it => { const same = it.ll && it.q && S.items().find(x => x.place && x.title === it.q), name = (same && spot(same.place)?.ja) || it.q || (it.ll ? '' : spot(it.place)?.ja || it.title); if (!it.ll) return mapsLink(name); const at = `${it.ll[1]},${it.ll[0]}`; return name && name !== '地圖上的位置' ? `https://www.google.com/maps/search/${encodeURIComponent(name)}/@${at},17z` : mapsLink(at); };
 const MODES = { train: '電車', bus: '巴士', car: '開車', ferry: '渡輪', walk: '走路', plane: '飛機' };
 const TYPES = { eat: '吃', see: '逛景點', shop: '購物', spa: '泡湯', rest: '休息', etc: '其他' };
 const ICON = {
@@ -338,7 +340,7 @@ function stopView(id) {
   const it = S.items().find(x => x.id === id), p = spot(it.place);
   openDlg(`${p?.img ? `<img class="hero" src="${p.img.u}" alt="${esc(p.cap || p.name)}" crossorigin="anonymous">${p.cap ? `<small class="credit">${esc(p.cap)}</small>` : ''}${p.gen ? '<small class="credit">示意照片</small>' : ''}${credit(p.img)}` : ''}
     <h2>${esc(it.title)}</h2>${byTag(it)}<p>${md(dayOf(it.day))} ${esc(it.time)}</p>${it.note ? `<p>${esc(it.note)}</p>` : ''}${p?.desc ? `<p>${esc(p.desc)}</p>` : ''}${p?.addr ? `<p>${esc(p.addr)}</p>` : ''}
-    <div class="acts"><a href="${esc(it.url || (it.ll ? mapsLink(`${it.ll[1]},${it.ll[0]}`) : mapsLink(it.q || p?.ja || it.title)))}" target="_blank" rel="noopener">${it.url?.includes('apple') ? 'Apple' : 'Google'} 地圖</a>${llOf(it) ? `<button type="button" data-flystop="${id}">飛到這裡</button>` : ''}<button type="button" data-act="shift" data-id="${id}">後面的一起延後或提前</button><button type="button" data-act="del" data-id="${id}">刪除</button></div>${duo(id)}${ticketStrip(refOf(it))}<button type="button" class="go" data-act="edit" data-id="${id}">修改行程或時間</button>`); dlg.back = () => stopView(id);
+    <div class="acts"><a href="${esc(it.url || mapsStop(it))}" target="_blank" rel="noopener">${it.url?.includes('apple') ? 'Apple' : 'Google'} 地圖</a>${llOf(it) ? `<button type="button" data-flystop="${id}">飛到這裡</button>` : ''}<button type="button" data-act="shift" data-id="${id}">後面的一起延後或提前</button><button type="button" data-act="del" data-id="${id}">刪除</button></div>${duo(id)}${ticketStrip(refOf(it))}<button type="button" class="go" data-act="edit" data-id="${id}">修改行程或時間</button>`); dlg.back = () => stopView(id);
 
 }
 const prevOf = it => S.items(it.day).filter(x => x.id !== it.id && !/\//.test(x.time) && x.time <= it.time).at(-1), wayText = it => it.way ? `<em>路上 ${it.way} 分（自己估）</em>` : it.auto && prevOf(it)?.id === it.auto.from ? `<em>路上約 ${it.auto.min} 分（${esc(it.auto.how)}）</em>` : '';
