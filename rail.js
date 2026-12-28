@@ -1,6 +1,6 @@
 // 鐵道分頁：五座城市的路線圖，點一站，圖上每一站就寫從那裡過來要幾分鐘
 const NS = 'http://www.w3.org/2000/svg', esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const CHANGE = 4, THROUGH = [['TK', 'YG'], ['G', 'I'], ['O', 'U'], ['TZ', 'GK'], ['KK', 'KY'], ['HK', 'HT'], ['HK', 'HY'], ['HS', 'K'], ['KT', 'HQ'], ['KH', 'NN'], ['HD', 'UE'], ['KS', 'HN'], ['KS', 'SY'], ['HK', 'HG'], ['HG', 'SY'], ['HG', 'KS'], ['KB', 'ST'], ['KB', 'AO'], ['PL', 'PQ']], through = (a, b) => THROUGH.some(p => p.includes(a) && p.includes(b)); // 轉一次車加 4 分；這幾組路線的車會直接開過去，不用換
+const CHANGE = 4, THROUGH = [['TK', 'YG'], ['G', 'I'], ['O', 'U'], ['TZ', 'GK'], ['KK', 'KY'], ['HK', 'HT'], ['HK', 'HY'], ['HS', 'K'], ['KT', 'HQ'], ['KT', 'HR'], ['KH', 'NN'], ['HD', 'UE'], ['KS', 'HN'], ['KS', 'SY'], ['HK', 'HG'], ['HG', 'SY'], ['HG', 'KS'], ['KB', 'ST'], ['KB', 'AO'], ['PL', 'PQ']], through = (a, b) => THROUGH.some(p => p.includes(a) && p.includes(b)); // 轉一次車加 4 分；這幾組路線的車會直接開過去，不用換
 const far = (a, b) => Math.hypot((a[0] - b[0]) * 0.83, a[1] - b[1]) * 111;
 const BED = 'M-5.5 4v-7.5M-5.5 2h11M5.5 4V.5a2 2 0 0 0-2-2h-5V2M-3.7 0h.01';
 let data, el, ctx, city = null, from = null, to = null, firm = null, reach = null, box = { x: 0, y: 0, k: 1 };

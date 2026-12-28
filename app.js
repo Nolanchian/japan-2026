@@ -89,7 +89,7 @@ function nextCard() {
   const o = it.kind === 'leg' ? chosen(it) : null, nav = goTo(it), tk = tickets(refOf(it))[0];
   return `<section class="next"><p>下一步，${until(whenOf(it) - clock())}</p><h2>${esc(it.title)}</h2><p>${it.time.includes('/') ? '' : md(dayOf(it.day)) + ' '}${esc(it.time)}${o ? `，${esc(o.name)}` : ''}</p><div class="cta">${nav ? `<a class="in" href="${nav}" target="_blank" rel="noopener">導航</a>` : ''}<button type="button" data-${it.kind === 'leg' ? 'leg' : 'stop'}="${it.id}">看細節</button></div><div class="acts">${tk ? `<button type="button" data-photo="${tk.id}">打開票券</button>` : ''}<button type="button" data-act="shift" data-id="${it.id}">調整時間</button></div></section>`;
 }
-const todos = () => { const n = trip.days.find(d => d.date >= todayStr())?.n || 9, before = clock() < whenOf(trip.items[0]); return trip.alerts.map((x, i) => ({ ...x, id: 'todo_' + i })).filter(x => (before || (x.day >= n && x.day <= n + 1)) && !S.list('todo').find(r => r.id === x.id)?.done); };
+const todos = () => { const n = trip.days.find(d => d.date >= todayStr())?.n || 9, before = clock() < whenOf(trip.items[0]); return trip.alerts.map((x, i) => ({ ...x, id: 'todo_' + i })).filter(x => !(x.end && todayStr() > x.end) && (before || (x.day >= n && x.day <= n + 1)) && !S.list('todo').find(r => r.id === x.id)?.done); };
 
 /* ---- 誰付的錢：a、b 兩個人，名字會同步，「我是誰」只記在這支手機 ---- */
 const setv = id => S.list('set').find(x => x.id === 'set_' + id)?.v, nameOf = k => setv('n' + k) || trip.people?.[k] || (k === 'a' ? '第一人' : '第二人'), named = () => !!(setv('na') || trip.people);
