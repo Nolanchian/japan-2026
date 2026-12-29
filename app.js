@@ -96,7 +96,7 @@ const todos = () => { const n = trip.days.find(d => d.date >= todayStr())?.n || 
 
 /* ---- 誰付的錢：a、b 兩個人，名字會同步，「我是誰」只記在這支手機 ---- */
 const setv = id => S.list('set').find(x => x.id === 'set_' + id)?.v, nameOf = k => setv('n' + k) || trip.people?.[k] || (k === 'a' ? '第一人' : '第二人'), named = () => !!(setv('na') || trip.people);
-const VER = 66; // 和 sw.js 的 shell-v 一起加
+const VER = 67; // 和 sw.js 的 shell-v 一起加
 const meIs = () => { try { return localStorage.getItem('me'); } catch { return null; } }, meSet = k => { try { localStorage.setItem('me', k); S.setWho(k); } catch { /* 無痕模式 */ } }, otherOf = k => k === 'a' ? 'b' : 'a';
 const forOf = e => e.for || (e.split ? 'both' : e.paid || 'own');
 function settle() { // net：b 欠 a 多少台幣
@@ -504,7 +504,7 @@ function expenseDlg(e = {}) {
   openDlg(`<h2>${back ? '還款' : e.id ? '修改花費' : '記一筆花費'}</h2>${back ? '' : `<div class="types two">${CATS.map(([k, v, i]) => `<label><input type="radio" name="cat" value="${k}" ${k === (e.cat || 'eat') ? 'checked' : ''}><span>${icon(i)}${v}</span></label>`).join('')}</div><p class="hint pre" hidden>機票住宿已經算在預算裡，這裡只用來算誰該給誰。</p>`}
     <div class="fields two"><label><span class="al">${e.paid === 'each' ? '金額（每人）' : '金額'}</span><input name="amount" inputmode="decimal" required value="${e.amount ?? ''}"></label><label>幣別<select name="cur"><option value="JPY">日圓</option><option value="TWD" ${(e.id ? e.cur : ls('paycur')) === 'TWD' ? 'selected' : ''}>台幣</option></select></label></div>
     ${back ? '' : `<div class="fields"><label>買了什麼<input name="title" required value="${esc(e.title)}"></label></div><h3>誰付的</h3>${pick('paid', [['each', '各付各的'], A, B], e.paid || (e.id ? '' : meIs()))}<p class="hint each" hidden>填一個人的金額，兩個人的帳上會各記一份。</p><div class="whose"><h3>算誰的</h3>${pick('for', [['both', '兩人平分'], ['part', '分開填'], ['a', '只算' + nameOf('a')], ['b', '只算' + nameOf('b')]], f0 === 'own' ? '' : f0 === 'each' ? 'both' : f0)}<div class="fields two part" hidden>${[A, B].map(([k, n]) => `<label>${esc(n)}的份<input name="share_${k}" inputmode="decimal" value="${e.share?.[k] ?? ''}"></label>`).join('')}</div><p class="hint part" hidden>先填一共多少，再填其中一個人的，另一個會自動算好。</p></div>`}
-    <div class="fields"><label>哪一天${daySelect(e.day || view.day || trip.days.find(d => d.date === todayStr())?.n || 1)}</label></div>${e.id ? `<div class="acts"><button type="button" data-delexp="${e.id}">刪除</button></div>` : ''}<button type="submit" class="go">${e.id ? '儲存' : '記下來'}</button>`,
+    <div class="fields"><label>哪一天${daySelect(e.day || trip.days.find(d => d.date === todayStr())?.n || view.day || 1)}</label></div>${e.id ? `<div class="acts"><button type="button" data-delexp="${e.id}">刪除</button></div>` : ''}<button type="submit" class="go">${e.id ? '儲存' : '記下來'}</button>`,
     async f => {
       const amount = num(f.get('amount')); if (!amount) return toast('金額要填數字'); const day = +f.get('day'), cur = f.get('cur');
       if (back) { await S.patch(e.id, 'expense', { amount, cur, day }); dlg.close(); return toast('已儲存'); }
