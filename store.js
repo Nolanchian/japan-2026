@@ -99,11 +99,13 @@ export async function removePhoto(id) {
 }
 
 /* ---- 同步 ---- */
-async function rpc(fn, body) {
+async function rpc(fn, body, ms = 20000) { // 網路卡住就放棄，下一輪再試，不要讓整個同步停在這裡
   const cfg = await kvGet('sync');
   const headers = { 'Content-Type': 'application/json', apikey: cfg.key };
   if (!cfg.key.startsWith('sb_')) headers.Authorization = 'Bearer ' + cfg.key;
-  const res = await fetch(`${cfg.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers, body: JSON.stringify({ p_secret: share.secret, ...body }) });
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), ms);
+  try {
+  const res = await fetch(`${cfg.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers, signal: stop.signal, body: JSON.stringify({ p_secret: share.secret, ...body }) });
   if (!res.ok) {
     const e = await res.json().catch(() => ({}));
     if (e.message === 'bad secret') throw new Error('同步碼不對。請貼上另一支手機傳來的整段設定');
@@ -111,7 +113,8 @@ async function rpc(fn, body) {
     if (res.status === 401) throw new Error('金鑰不正確');
     throw new Error(e.message || `伺服器回應 ${res.status}`);
   }
-  return res.json();
+  return await res.json();
+  } finally { clearTimeout(timer); }
 }
 export async function connect(url, key, code) {
   url = url.trim().replace(/\/+$/, '').replace(/\/rest\/v1$/, '');
@@ -125,22 +128,26 @@ export async function connect(url, key, code) {
   for (const [id, r] of rows) { r.dirty = true; await tx('rows', 'readwrite', s => s.put(r, id)); }
   await sync();
 }
-async function pushAll() {
-  const small = [], big = [];
-  for (const [id, r] of rows) if (r.dirty) (r.kind === 'blob' && !r.data.deleted ? big : small).push([id, r]);
-  const done = async sent => { for (const [id, r] of sent) if (rows.get(id) === r) { r.dirty = false; await tx('rows', 'readwrite', s => s.put(r, id)); } };
+const isBig = r => r.kind === 'blob' && !r.data.deleted, dirty = big => [...rows].filter(([, r]) => r.dirty && isBig(r) === big);
+const done = async sent => { for (const [id, r] of sent) if (rows.get(id) === r) { r.dirty = false; await tx('rows', 'readwrite', s => s.put(r, id)); } };
+async function pushRows() {
+  const small = dirty(false);
   for (let i = 0; i < small.length; i += 100) {
     const part = small.slice(i, i + 100);
     await rpc('trip_push', { p_rows: await Promise.all(part.map(async ([id, r]) => ({ id, kind: r.kind, t: r.t, data: await seal(enc.encode(JSON.stringify(r.data))) }))) });
     await done(part);
   }
-  for (const [id, r] of big) {
-    const blob = await blobGet(id.slice(5));
-    if (blob) await rpc('trip_push', { p_rows: [{ id, kind: 'blob', t: r.t, data: await seal(new Uint8Array(await blob.arrayBuffer())) }] });
-    await done([[id, r]]);
-  }
 }
-async function pullAll() {
+async function pushBlobs() { // 一張傳不上去就先跳過，其他的照傳
+  let bad = null;
+  for (const [id, r] of dirty(true)) try {
+    const blob = await blobGet(id.slice(5));
+    if (blob) await rpc('trip_push', { p_rows: [{ id, kind: 'blob', t: r.t, data: await seal(new Uint8Array(await blob.arrayBuffer())) }] }, 90000);
+    await done([[id, r]]);
+  } catch (e) { bad = e; }
+  if (bad) throw bad;
+}
+async function pullRows() {
   let since = await kvGet('rev') || 0, changed = false;
   for (;;) {
     const got = await rpc('trip_pull', { p_since: since });
@@ -157,23 +164,36 @@ async function pullAll() {
     if (got.length < 400) break;
   }
   if (changed) emit();
+}
+async function pullBlobs() {
   let fetched = 0;
   for (const p of [...list('ticket'), ...list('photo')]) {
     if (await blobGet(p.id)) continue;
-    const s = await rpc('trip_get', { p_id: 'blob:' + p.id });
+    const s = await rpc('trip_get', { p_id: 'blob:' + p.id }, 90000);
     if (!s) continue;
     try { const u = await unseal(s); if (u.length > 100) { await tx('blobs', 'readwrite', st => st.put(new Blob([u], { type: 'image/jpeg' }), p.id)); if (++fetched % 4 === 0) emit(); } } catch { /* 對方剛刪除 */ }
   }
   if (fetched) emit();
+}
+const say = e => e instanceof TypeError ? '目前離線，連線後會自動同步' : e.name === 'AbortError' ? '網路太慢，等一下會再試' : '同步失敗：' + e.message;
+const told = msg => { syncState.msg = msg; dispatchEvent(new Event('syncstate')); };
+// 文字和金額一條線、照片另一條線：照片傳很久或傳失敗，都不能擋住記帳
+let carrying = null, more = false;
+function carry() {
+  if (carrying) { more = true; return; }
+  carrying = (async () => {
+    let bad; do { more = false; bad = null; try { await pushBlobs(); } catch (e) { bad = e; } try { await pullBlobs(); } catch (e) { bad ||= e; } } while (more && !bad);
+    carrying = null; if (bad && syncState.msg === '已同步') told('行程和記帳已同步，有照片還沒傳完');
+  })();
 }
 export async function sync() {
   if (!keys || !share || !await kvGet('sync')) return;
   syncState.on = true;
   if (syncing) { again = true; return syncing; }
   syncing = (async () => {
-    try { do { again = false; await pushAll(); await pullAll(); } while (again); syncState.msg = '已同步'; syncState.at = Date.now(); }
-    catch (e) { syncState.msg = e instanceof TypeError ? '目前離線，連線後會自動同步' : '同步失敗：' + e.message; }
-    syncing = null; dispatchEvent(new Event('syncstate'));
+    let bad;
+    do { again = false; bad = null; try { await pushRows(); } catch (e) { bad = e; } try { await pullRows(); syncState.at = Date.now(); } catch (e) { bad = e; } } while (again && !bad);
+    syncing = null; told(bad ? say(bad) : '已同步'); if (!(bad instanceof TypeError)) carry();
   })();
   return syncing;
 }
