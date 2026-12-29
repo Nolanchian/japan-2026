@@ -101,6 +101,7 @@ const forOf = e => e.for || (e.split ? 'both' : e.paid || 'own');
 function settle() { // net：b 欠 a 多少台幣
   let net = 0, blank = 0, paid = { a: 0, b: 0 };
   for (const e of S.list('expense')) {
+    if (e.paid === 'each') continue; // 各付各的，金額是每人的份，沒有誰欠誰
     if (!e.paid) { blank++; continue; } const v = e.cur === 'TWD' ? +e.amount : e.amount * rate(), f = forOf(e), owed = f === 'both' ? v / 2 : f === e.paid || f === 'own' ? 0 : v;
     if (e.cat !== 'settle') paid[e.paid] += v; net += e.paid === 'a' ? owed : -owed;
   }
@@ -108,7 +109,7 @@ function settle() { // net：b 欠 a 多少台幣
   return { net: Math.round(net), blank, paid };
 }
 
-const shareOf = e => { const f = forOf(e), me = meIs(); return e.cat === 'settle' ? 1 : f === 'both' ? .5 : f !== 'own' && me && f !== me ? 0 : 1; }; // 這筆有多少算我的
+const shareOf = e => { const f = forOf(e), me = meIs(); return e.cat === 'settle' || f === 'each' ? 1 : f === 'both' ? .5 : f !== 'own' && me && f !== me ? 0 : 1; }; // 這筆有多少算我的
 
 // 對方記的帳沒出現時，先看得出來是不是還沒同步
 const syncLine = () => { const { on, at, msg } = S.syncState; return on ? `<p class="synced"><span>${esc(at ? `${msg}，${new Date(at).toTimeString().slice(0, 5)}` : '同步中')}</span><button type="button" data-act="syncnow">立刻同步</button></p>` : ''; };
@@ -294,7 +295,7 @@ const PAGES = {
   budget() {
     const b = budget(), used = b.rows.reduce((a, x) => a + x.used, 0), due = settle(), ex = S.list('expense').sort((x, y) => y.day - x.day);
     const money = (e, k) => e.cur === 'TWD' ? ntd(e.amount * k) : yen(e.amount * k), by = k => k ? `${esc(nameOf(k))}付` : '誰付的？', both = v => `，兩人一共 ${v}`;
-    const line = (e, whole) => { const f = forOf(e), k = whole ? 1 : shareOf(e); return `<li><button type="button" class="row" data-exp="${e.id}"><span><b>${esc(e.title)}</b> <em>${e.cat === 'settle' ? `${esc(nameOf(e.paid))}還${esc(nameOf(e.for))}` : by(e.paid) + (f === 'both' ? both(money(e, 1)) : f === 'own' ? '' : `，算${esc(nameOf(f))}`)}</em></span><strong>${money(e, k)}</strong></button></li>`; };
+    const line = (e, whole) => { const f = forOf(e), k = whole ? 1 : shareOf(e); return `<li><button type="button" class="row" data-exp="${e.id}"><span><b>${esc(e.title)}</b> <em>${e.cat === 'settle' ? `${esc(nameOf(e.paid))}還${esc(nameOf(e.for))}` : f === 'each' ? '各付各的' : by(e.paid) + (f === 'both' ? both(money(e, 1)) : f === 'own' ? '' : `，算${esc(nameOf(f))}`)}</em></span><strong>${money(e, k)}</strong></button></li>`; };
     const spent = S.items().filter(it => +it.cost), row = it => `<li><button type="button" class="row" data-${it.kind === 'leg' ? 'leg' : 'stop'}="${it.id}"><span><b>${esc(it.title)}</b> <em>${pair(it) ? by(it.payer) + both(cash({ ...it, twd: paidTwd(it) != null && { v: paidTwd(it) * 2, c: it.cost } }, paidTwd(it) != null ? it.cost : it.cost * 2)) : it.payer ? '各付各的' : by()}</em></span><strong>${cash(it, it.cost)}</strong></button></li>`;
     const mine = ex.filter(shareOf), rest = ex.filter(e => !shareOf(e)), me = meIs();
     return `<h2>預算</h2><div class="curs" role="group" aria-label="金額顯示">${[['', '照付款幣別'], ['TWD', '全部台幣'], ['JPY', '全部日圓']].map(([k, v]) => `<button type="button" data-act="showcur" data-id="${k}" aria-pressed="${ls('showcur') === k}">${v}</button>`).join('')}</div>${ls('showcur') ? `<p class="hint">用 1 日圓＝${b.r} 台幣換算，實際刷卡金額會不太一樣。</p>` : ''}<p class="big"><b>${roll('all', used)}</b><span>${me ? `${esc(nameOf(me))}的份` : '一個人的份'}，只算已經記下來的</span></p>${syncLine()}
@@ -496,18 +497,23 @@ const CATS = [['eat', '吃喝', 'eat'], ['fun', '玩樂購物', 'shop'], ['move'
 function expenseDlg(e = {}) {
   const pick = (name, list, cur) => `<div class="types ${list.length === 2 ? 'two' : 'three'}">${list.map(([k, v]) => `<label><input type="radio" name="${name}" value="${k}" ${k === cur ? 'checked' : ''}><span>${esc(v)}</span></label>`).join('')}</div>`, A = ['a', nameOf('a')], B = ['b', nameOf('b')], back = e.cat === 'settle', f0 = e.id ? forOf(e) : 'both';
   openDlg(`<h2>${back ? '還款' : e.id ? '修改花費' : '記一筆花費'}</h2>${back ? '' : `<div class="types two">${CATS.map(([k, v, i]) => `<label><input type="radio" name="cat" value="${k}" ${k === (e.cat || 'eat') ? 'checked' : ''}><span>${icon(i)}${v}</span></label>`).join('')}</div><p class="hint pre" hidden>機票住宿已經算在預算裡，這裡只用來算誰該給誰。</p>`}
-    <div class="fields two"><label>金額<input name="amount" inputmode="decimal" required value="${e.amount ?? ''}"></label><label>幣別<select name="cur"><option value="JPY">日圓</option><option value="TWD" ${(e.id ? e.cur : ls('paycur')) === 'TWD' ? 'selected' : ''}>台幣</option></select></label></div>
-    ${back ? '' : `<div class="fields"><label>買了什麼<input name="title" required value="${esc(e.title)}"></label></div><h3>誰付的</h3>${pick('paid', [A, B], e.paid || (e.id ? '' : meIs()))}<h3>算誰的</h3>${pick('for', [['both', '兩人平分'], A, B], f0 === 'own' ? '' : f0)}`}
+    <div class="fields two"><label><span class="al">${e.paid === 'each' ? '金額（每人）' : '金額'}</span><input name="amount" inputmode="decimal" required value="${e.amount ?? ''}"></label><label>幣別<select name="cur"><option value="JPY">日圓</option><option value="TWD" ${(e.id ? e.cur : ls('paycur')) === 'TWD' ? 'selected' : ''}>台幣</option></select></label></div>
+    ${back ? '' : `<div class="fields"><label>買了什麼<input name="title" required value="${esc(e.title)}"></label></div><h3>誰付的</h3>${pick('paid', [['each', '各付各的'], A, B], e.paid || (e.id ? '' : meIs()))}<p class="hint each" hidden>填一個人的金額，兩個人的帳上會各記一份。</p><div class="whose"><h3>算誰的</h3>${pick('for', [['both', '兩人平分'], A, B], f0 === 'own' ? '' : f0 === 'each' ? 'both' : f0)}</div>`}
     <div class="fields"><label>哪一天${daySelect(e.day || view.day || trip.days.find(d => d.date === todayStr())?.n || 1)}</label></div>${e.id ? `<div class="acts"><button type="button" data-delexp="${e.id}">刪除</button></div>` : ''}<button type="submit" class="go">${e.id ? '儲存' : '記下來'}</button>`,
     async f => {
       const amount = num(f.get('amount')); if (!amount) return toast('金額要填數字'); const day = +f.get('day'), cur = f.get('cur');
       if (back) { await S.patch(e.id, 'expense', { amount, cur, day }); dlg.close(); return toast('已儲存'); }
-      if (!f.get('paid')) return toast('選一下誰付的'); if (!f.get('for')) return toast('選一下算誰的');
-      ls('paycur', cur); const data = { cat: f.get('cat'), amount, cur, title: f.get('title').trim(), day, paid: f.get('paid'), for: f.get('for'), split: f.get('for') === 'both' };
+      const each = f.get('paid') === 'each', whose = each ? 'each' : f.get('for'); if (!f.get('paid')) return toast('選一下誰付的'); if (!whose) return toast('選一下算誰的');
+      ls('paycur', cur); const data = { cat: f.get('cat'), amount, cur, title: f.get('title').trim(), day, paid: f.get('paid'), for: whose, split: whose === 'both' };
       e.id ? await S.patch(e.id, 'expense', data) : await S.add('expense', data); dlg.close();
-      const n = settle().net, r = budget().rows.find(x => x.id === data.cat); toast(`${r ? `${r.name}累計 ${ntd(r.used)}。` : '記好了。'}${n ? `${nameOf(n > 0 ? 'b' : 'a')}給${nameOf(n > 0 ? 'a' : 'b')} ${ntd(Math.abs(n))}` : '互不相欠'}`, 3600);
+      if (each) return toast(`記好了，兩個人各記 ${cur === 'TWD' ? ntd(amount) : yen(amount)}`, 3600); const n = settle().net, r = budget().rows.find(x => x.id === data.cat); toast(`${r ? `${r.name}累計 ${ntd(r.used)}。` : '記好了。'}${n ? `${nameOf(n > 0 ? 'b' : 'a')}給${nameOf(n > 0 ? 'a' : 'b')} ${ntd(Math.abs(n))}` : '互不相欠'}`, 3600);
     });
-  if (!back) { const show = () => { $('.pre', dlg).hidden = $('[name=cat]:checked', dlg)?.value !== 'pre'; }; $$('[name=cat]', dlg).forEach(x => x.onchange = show); show(); }
+  if (!back) { // 交通多半各刷各的卡，新記一筆時先選好，要改再點
+    const got = n => $(`[name=${n}]:checked`, dlg)?.value; let touched = !!e.id;
+    const show = () => { $('.pre', dlg).hidden = got('cat') !== 'pre'; const each = got('paid') === 'each'; $('.each', dlg).hidden = !each; $('.whose', dlg).hidden = each; $('.al', dlg).textContent = each ? '金額（每人）' : '金額（一共）'; };
+    $$('[name=paid]', dlg).forEach(x => x.onchange = () => { touched = true; show(); });
+    $$('[name=cat]', dlg).forEach(x => x.onchange = () => { if (!touched) { const p = $(`[name=paid][value=${got('cat') === 'move' ? 'each' : meIs() || 'a'}]`, dlg); if (p) p.checked = true; } show(); }); show();
+  }
 }
 function settleDlg() {
   const n = settle().net, from = n > 0 ? 'b' : 'a', to = otherOf(from); if (!n) return toast('目前互不相欠');
