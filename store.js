@@ -69,7 +69,7 @@ const emit = () => listeners.forEach(f => f());
 const newId = p => p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 async function writeRow(id, kind, data) {
-  const row = { kind, data, t: Date.now(), dirty: true };
+  const row = { kind, data, t: Math.max(Date.now(), (rows.get(id)?.t || 0) + 1), dirty: true }; // 兩支手機時鐘差幾秒時，後改的也要算新的
   rows.set(id, row); await tx('rows', 'readwrite', s => s.put(row, id));
 }
 export async function patch(id, kind, change) {
@@ -148,23 +148,27 @@ async function pushBlobs() { // 一張傳不上去就先跳過，其他的照傳
   if (bad) throw bad;
 }
 async function pullRows() {
-  let since = await kvGet('rev') || 0, changed = false;
+  let since = await kvGet('rev') || 0, changed = false, news = false;
   for (;;) {
     const got = await rpc('trip_pull', { p_since: since });
     for (const g of got) {
-      const mine = rows.get(g.id);
-      if (!mine || g.t > mine.t) {
-        const data = g.kind === 'blob' ? { remote: true } : JSON.parse(dec.decode(await unseal(g.data)));
-        const row = { kind: g.kind, data, t: g.t, dirty: false };
-        rows.set(g.id, row); await tx('rows', 'readwrite', s => s.put(row, g.id)); changed = true;
-      }
-      since = g.rev;
+      since = g.rev; if (g.t <= (rows.get(g.id)?.t ?? -1)) continue;
+      let data; try { data = g.kind === 'blob' ? { remote: true } : JSON.parse(dec.decode(await unseal(g.data))); } catch { continue; } // 一筆壞掉不能擋住後面的
+      if (g.t <= (rows.get(g.id)?.t ?? -1)) continue; // 解密的時候剛好在這裡改了同一筆
+      const row = { kind: g.kind, data, t: g.t, dirty: false };
+      rows.set(g.id, row); await tx('rows', 'readwrite', s => s.put(row, g.id)); changed = true; if (!g.id.startsWith('seen_')) news = true;
     }
     if (got.length) await kvSet('rev', since);
     if (got.length < 400) break;
   }
   if (changed) emit();
+  return news;
 }
+// 留下「這支手機幾點收過資料」，另一支才看得出對方更新了沒
+const mark = () => writeRow('seen_' + who, 'set', { at: Date.now() });
+export const seenAt = k => rows.get('seen_' + k)?.data.at || 0;
+export const pending = () => dirty(false).filter(([id]) => !id.startsWith('seen_')).length;
+let whole = false; // 整份重新對一次：全部再送、從頭再收，新舊由時間決定，不會蓋掉比較新的
 async function pullBlobs() {
   let fetched = 0;
   for (const p of [...list('ticket'), ...list('photo')]) {
@@ -186,13 +190,23 @@ function carry() {
     carrying = null; if (bad && syncState.msg === '已同步') told('行程和記帳已同步，有照片還沒傳完');
   })();
 }
-export async function sync() {
+export async function sync(all) {
+  if (all) whole = true;
   if (!keys || !share || !await kvGet('sync')) return;
   syncState.on = true;
   if (syncing) { again = true; return syncing; }
   syncing = (async () => {
     let bad;
-    do { again = false; bad = null; try { await pushRows(); } catch (e) { bad = e; } try { await pullRows(); syncState.at = Date.now(); } catch (e) { bad = e; } } while (again && !bad);
+    if (!await kvGet('checked')) whole = true; // 以前漏掉的，更新後第一次同步補回來
+    do {
+      again = false; bad = null; const full = whole; whole = false;
+      try {
+        if (full) { await kvSet('rev', 0); for (const [, r] of rows) if (!isBig(r)) r.dirty = true; }
+        if (who && Date.now() - seenAt(who) > 3e5) await mark();
+        await pushRows(); if (await pullRows() && who) { await mark(); await pushRows(); }
+        syncState.at = Date.now(); if (full) await kvSet('checked', 1);
+      } catch (e) { bad = e; if (full) whole = true; }
+    } while (again && !bad);
     syncing = null; told(bad ? say(bad) : '已同步'); if (!(bad instanceof TypeError)) carry();
   })();
   return syncing;

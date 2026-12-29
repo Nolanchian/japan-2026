@@ -96,6 +96,7 @@ const todos = () => { const n = trip.days.find(d => d.date >= todayStr())?.n || 
 
 /* ---- 誰付的錢：a、b 兩個人，名字會同步，「我是誰」只記在這支手機 ---- */
 const setv = id => S.list('set').find(x => x.id === 'set_' + id)?.v, nameOf = k => setv('n' + k) || trip.people?.[k] || (k === 'a' ? '第一人' : '第二人'), named = () => !!(setv('na') || trip.people);
+const VER = 66; // 和 sw.js 的 shell-v 一起加
 const meIs = () => { try { return localStorage.getItem('me'); } catch { return null; } }, meSet = k => { try { localStorage.setItem('me', k); S.setWho(k); } catch { /* 無痕模式 */ } }, otherOf = k => k === 'a' ? 'b' : 'a';
 const forOf = e => e.for || (e.split ? 'both' : e.paid || 'own');
 function settle() { // net：b 欠 a 多少台幣
@@ -114,7 +115,8 @@ let look = null; // 預算頁正在看誰的帳，離開就回到自己的
 const shareOf = (e, me = meIs()) => { const f = forOf(e); return e.cat === 'settle' || f === 'each' ? 1 : f === 'both' ? .5 : f === 'part' ? partOf(e, me) : f !== 'own' && me && f !== me ? 0 : 1; }; // 這筆有多少算我的
 
 // 對方記的帳沒出現時，先看得出來是不是還沒同步
-const syncLine = () => { const { on, at, msg } = S.syncState; return on ? `<p class="synced"><span>${esc(at ? `${msg}，${new Date(at).toTimeString().slice(0, 5)}` : '同步中')}</span><button type="button" data-act="syncnow">立刻同步</button></p>` : ''; };
+const hm = t => `${new Date(t).toDateString() === new Date().toDateString() ? '' : `${new Date(t).getMonth() + 1}/${new Date(t).getDate()} `}${new Date(t).toTimeString().slice(0, 5)}`;
+const syncLine = () => { const { on, at, msg } = S.syncState, me = meIs(), wait = S.pending(), them = me && S.seenAt(otherOf(me)); return on ? `<div class="synced"><p>${esc(at ? `${msg}，${hm(at)}` : '同步中')}${wait ? `，還有 ${wait} 筆沒傳出去` : ''}${me && named() ? `<br>${esc(nameOf(otherOf(me)))}的手機${them ? `上次同步 ${hm(them)}` : '還沒更新到新版'}` : ''}</p><button type="button" data-act="syncnow">立刻同步</button></div>` : ''; };
 
 /* ---- 預算（只算自己的份，新台幣） ---- */
 function budget(me = meIs()) {
@@ -300,7 +302,7 @@ const PAGES = {
     const line = e => { const f = forOf(e), k = shareOf(e, me); return `<li><button type="button" class="row" data-exp="${e.id}"><span><b>${esc(e.title)}</b> <em>${e.cat === 'settle' ? `${esc(nameOf(e.paid))}還${esc(nameOf(e.for))}` : f === 'each' ? '各付各的' : by(e.paid) + (f === 'both' || f === 'part' ? both(money(e, 1)) : f === 'own' ? '' : `，算${esc(nameOf(f))}`)}</em></span><strong>${money(e, k)}</strong></button></li>`; };
     const spent = S.items().filter(it => +it.cost), row = it => `<li><button type="button" class="row" data-${it.kind === 'leg' ? 'leg' : 'stop'}="${it.id}"><span><b>${esc(it.title)}</b> <em>${pair(it) ? by(it.payer) + both(cash({ ...it, twd: paidTwd(it) != null && { v: paidTwd(it) * 2, c: it.cost } }, paidTwd(it) != null ? it.cost : it.cost * 2)) : it.payer ? '各付各的' : by()}</em></span><strong>${cash(it, it.cost)}</strong></button></li>`;
     const mine = ex.filter(e => shareOf(e, me)), rest = ex.length - mine.length, them = me && otherOf(me);
-    return `<h2>預算</h2>${named() ? `<div class="curs whom" role="group" aria-label="看誰的帳">${['a', 'b'].map(k => `<button type="button" data-act="whom" data-id="${k}" aria-pressed="${k === me}">${esc(nameOf(k))}的帳</button>`).join('')}</div>` : ''}<div class="curs" role="group" aria-label="金額顯示">${[['', '照付款幣別'], ['TWD', '全部台幣'], ['JPY', '全部日圓']].map(([k, v]) => `<button type="button" data-act="showcur" data-id="${k}" aria-pressed="${ls('showcur') === k}">${v}</button>`).join('')}</div>${ls('showcur') ? `<p class="hint">用 1 日圓＝${b.r} 台幣換算，實際刷卡金額會不太一樣。</p>` : ''}<p class="big"><b>${roll('all', used)}</b><span>${me ? `${esc(nameOf(me))}的份` : '一個人的份'}，只算已經記下來的</span></p>${syncLine()}
+    return `<h2>預算</h2>${named() ? `<div class="curs whom" role="group" aria-label="看誰的帳">${['a', 'b'].map(k => `<button type="button" data-act="whom" data-id="${k}" aria-pressed="${k === me}">${esc(nameOf(k))}的帳<small>${ntd(budget(k).rows.reduce((a, x) => a + x.used, 0))}</small></button>`).join('')}</div>` : ''}<div class="curs" role="group" aria-label="金額顯示">${[['', '照付款幣別'], ['TWD', '全部台幣'], ['JPY', '全部日圓']].map(([k, v]) => `<button type="button" data-act="showcur" data-id="${k}" aria-pressed="${ls('showcur') === k}">${v}</button>`).join('')}</div>${ls('showcur') ? `<p class="hint">用 1 日圓＝${b.r} 台幣換算，實際刷卡金額會不太一樣。</p>` : ''}<p class="big"><b>${roll('all', used)}</b><span>${me ? `${esc(nameOf(me))}的份` : '一個人的份'}，只算已經記下來的</span></p>${syncLine()}
       <div class="gauges">${b.rows.map(gauge).join('')}</div>
       <button type="button" class="addbtn" data-act="expense">記一筆花費</button>
       ${ex.length || spent.length ? `<h3>結算</h3><p class="owe">${due.net ? `<span><b>${esc(nameOf(due.net > 0 ? 'b' : 'a'))}</b> 給 <b>${esc(nameOf(due.net > 0 ? 'a' : 'b'))}</b></span><strong>${ntd(Math.abs(due.net))}</strong><button type="button" data-act="settle">已還</button>` : '<span>互不相欠</span>'}</p>${due.blank ? `<p class="hint">${due.blank} 筆還沒寫誰付的，沒有算進來。</p>` : ''}
@@ -316,6 +318,7 @@ function setTab(t) {
   const same = tab === t; tab = t; if (!same) look = null; $('#toast').classList.remove('on'); document.body.dataset.tab = t; hush(); $$('#tabs button').forEach(b => b.toggleAttribute('aria-current', b.dataset.tab === t));
   $('#page').hidden = t === 'map'; $('#sheet').hidden = t !== 'map'; hud();
   if (t === 'map') renderSheet(); else { renderPage(true); if (!same) $('#page').scrollTop = 0; }
+  if (t === 'budget' && !same) S.sync();
   dispatchEvent(new CustomEvent('tour', { detail: 'tab:' + t }));
 }
 const refresh = () => { if (view.level === 'region') { hero(); syncPad(); M.refit(); } tab === 'map' ? renderSheet() : renderPage(); };
@@ -631,7 +634,7 @@ document.addEventListener('click', async e => {
     case 'addleg': return addLegDlg();
     case 'copysql': await navigator.clipboard.writeText(await (await fetch('supabase.sql')).text()); return toast('已複製 SQL');
     case 'whom': look = d.id; renderPage(true); return $('.whom').scrollIntoView({ block: 'center' });
-    case 'syncnow': await S.sync(); return toast(S.syncState.msg);
+    case 'syncnow': await S.sync(true); return toast(S.syncState.msg);
     case 'sharesync': { const c = await S.syncConfig(), text = `專案網址：${c.url}\n公開金鑰：${c.key}\n同步碼：${await S.syncCode()}`; if (navigator.share) return navigator.share({ text }).catch(() => {}); await navigator.clipboard.writeText(text); return toast('已複製設定'); }
   }
 });
@@ -728,7 +731,7 @@ async function takeoff(patience = 4000) {
   live = false; M.cruiseOver(); el.classList.add('gone'); const home = goRegion(1700); await wait(500); document.body.classList.remove('airborne'); await home; el.remove();
 }
 async function enter(t) {
-  trip = t; document.body.dataset.tab = 'map'; const any = () => t.cities[Math.floor(Math.random() * t.cities.length)].id;
+  trip = t; S.setWho(meIs()); S.sync(); setInterval(() => document.visibilityState === 'visible' && S.sync(), 20000); document.body.dataset.tab = 'map'; const any = () => t.cities[Math.floor(Math.random() * t.cities.length)].id;
   let talk; const late = setTimeout(() => { if ($('#gate').hidden) talk = say('start', any(), 2600); }, 700); await mapReady; clearTimeout(late); if (talk) await talk(); $('#gate').hidden = true; document.title = trip.title;
   for (const id of ['sheet', 'tabs', 'tools']) $('#' + id).hidden = false; setSnap('peek');
   M.setTrip(t); S.onChange(refresh); hud(); W.load(t.days, refresh); let again; try { again = sessionStorage.getItem('refly'); sessionStorage.removeItem('refly'); } catch { /* 無痕模式 */ } await (flown() && !again ? goRegion(1100) : takeoff());
@@ -736,10 +739,10 @@ async function enter(t) {
   // 落地後才載地形，會頓一下：半秒內好了就直接用，沒好才講廢話等它
   const slow = s => { if (s) { document.body.classList.add('lite'); Snow.toggle(false); } }, still = M.quiet(4000); let read = Promise.resolve();
   if (await Promise.race([still.then(() => 0), wait(600).then(() => 1)])) { const told = say('start', any(), 4200); await still; await landed(); slow(await M.tune()); read = told(); } else M.tune().then(slow);
+  let back; try { back = sessionStorage.getItem('tab'); sessionStorage.removeItem('tab'); } catch { /* 無痕模式 */ } if (back && back !== 'map' && tab === 'map') setTab(back);
   const today = trip.days.find(d => d.date === todayStr()); if (today && view.level === 'region' && tab === 'map' && !tour) goCity(today.city, today.n);
   setInterval(() => document.visibilityState === 'visible' && W.load(t.days, refresh), 36e5);
-  S.sync(); setInterval(() => document.visibilityState === 'visible' && S.sync(), 45000); setTimeout(loadRide, 1500);
-  S.setWho(meIs()); let seen; try { seen = localStorage.getItem('tour'); } catch { seen = 'done'; }
+  setTimeout(loadRide, 1500); let seen; try { seen = localStorage.getItem('tour'); } catch { seen = 'done'; }
   if (!seen || !meIs()) await read;
   if (!meIs() && named()) await new Promise(ok => { askWho(ok); dlg.addEventListener('close', () => setTimeout(ok, 60), { once: true }); });
   if (!seen) startTour();
@@ -747,7 +750,14 @@ async function enter(t) {
 addEventListener('keydown', e => { if (e.key === 'Escape' && !dlg.open && !tour && !$('.pswp') && tab === 'map' && (view.level !== 'region' || document.body.hasAttribute('data-over'))) goRegion(); });
 setInterval(() => trip && tab === 'map' && document.visibilityState === 'visible' && !dlg.open && renderSheet(), 6e4); // 讓「下一步」跟著時間走
 addEventListener('syncstate', () => { const el = $('.synced'); if (el) el.outerHTML = syncLine(); });
-document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && S.sync()); addEventListener('online', () => S.sync());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return; S.sync(); renew(); }); addEventListener('online', () => S.sync());
+// 切回來時看有沒有新版，有就重新載入；兩支手機版本不同，金額會算得不一樣
+async function renew() {
+  if (!trip || dlg.open || tour || $('.pswp') || document.body.classList.contains('airborne')) return;
+  const v = await fetch('sw.js', { cache: 'no-store' }).then(r => r.text()).then(t => +/shell-v(\d+)/.exec(t)?.[1]).catch(() => 0); if (!(v > VER) || dlg.open) return;
+  try { if (sessionStorage.getItem('renewed') === String(v)) return; sessionStorage.setItem('renewed', v); sessionStorage.setItem('tab', tab); } catch { return; }
+  location.reload();
+}
 let sized; addEventListener('resize', () => { if (!trip) return; syncPad(); M.tidy(); clearTimeout(sized); sized = setTimeout(() => { if (dlg.open) return; syncPad(); M.refit(); }, 250); });
 dlg.addEventListener('close', () => setTimeout(() => { if (trip && !dlg.open) { scrollTo(0, 0); syncPad(); M.refit(); } }, 350));
 // 等鍵盤收完、畫面高度穩定再讓地圖起飛
