@@ -110,20 +110,21 @@ function settle() { // net：b 欠 a 多少台幣
 }
 
 const partOf = (e, k) => k ? (+e.share?.[k] || 0) / e.amount : .5; // 分開填：share 記兩個人各多少，加起來等於 amount
-const shareOf = e => { const f = forOf(e), me = meIs(); return e.cat === 'settle' || f === 'each' ? 1 : f === 'both' ? .5 : f === 'part' ? partOf(e, me) : f !== 'own' && me && f !== me ? 0 : 1; }; // 這筆有多少算我的
+let look = null; // 預算頁正在看誰的帳，離開就回到自己的
+const shareOf = (e, me = meIs()) => { const f = forOf(e); return e.cat === 'settle' || f === 'each' ? 1 : f === 'both' ? .5 : f === 'part' ? partOf(e, me) : f !== 'own' && me && f !== me ? 0 : 1; }; // 這筆有多少算我的
 
 // 對方記的帳沒出現時，先看得出來是不是還沒同步
 const syncLine = () => { const { on, at, msg } = S.syncState; return on ? `<p class="synced"><span>${esc(at ? `${msg}，${new Date(at).toTimeString().slice(0, 5)}` : '同步中')}</span><button type="button" data-act="syncnow">立刻同步</button></p>` : ''; };
 
 /* ---- 預算（只算自己的份，新台幣） ---- */
-function budget() {
+function budget(me = meIs()) {
   const b = trip.budget, r = rate(), all = S.items(), ex = S.list('expense'), set = id => { const v = S.list('set').find(x => x.id === 'set_' + id)?.v; return v ? +v : null; };
   const byDay = Object.fromEntries(trip.days.map(d => [d.n, 0])), sum = { move: 0, eat: 0, fun: 0 };
   for (const it of all) {
     const v = paidTwd(it) ?? (+it.cost || 0) * r; if (!v) continue; // 只算自己填的，方案上的票價只當參考
     sum[it.kind === 'leg' ? 'move' : typeOf(it) === 'eat' ? 'eat' : 'fun'] += v; byDay[it.day] += v;
   }
-  for (const e of ex) { if (e.cat === 'pre' || e.cat === 'settle') continue; const v = e.cur === 'TWD' ? +e.amount : e.amount * r, each = v * shareOf(e); sum[e.cat] += each; byDay[e.day] += each; }
+  for (const e of ex) { if (e.cat === 'pre' || e.cat === 'settle') continue; const v = e.cur === 'TWD' ? +e.amount : e.amount * r, each = v * shareOf(e, me); sum[e.cat] += each; byDay[e.day] += each; }
   return { r, byDay, rows: [
     { id: 'flight', name: '機票', used: b.flight / 2, cap: b.flight / 2, paid: true },
     { id: 'stay', name: '住宿', used: b.stay / 2, cap: b.stay / 2, paid: true },
@@ -294,16 +295,16 @@ const PAGES = {
     return `<h2>相簿</h2>${ph.length ? '' : '<p>還沒有照片。從下面任一天加進來，會自動縮小存放。</p>'}` + trip.days.map(d => `<h3>${md(d)} ${cityOf(d.city).name}</h3><div class="grid">${ph.filter(p => p.day === d.n).map(p => `<button type="button" data-photo="${p.id}"><img data-blob="${p.id}" alt="${esc(p.cap || '旅行照片')}">${p.by ? `<i class="by">${esc(nameOf(p.by))}</i>` : ''}</button>`).join('')}<button type="button" class="addphoto" data-act="pick" data-day="${d.n}">加照片</button></div>`).join('');
   },
   budget() {
-    const b = budget(), used = b.rows.reduce((a, x) => a + x.used, 0), due = settle(), ex = S.list('expense').sort((x, y) => y.day - x.day);
+    const me = look || meIs(), b = budget(me), used = b.rows.reduce((a, x) => a + x.used, 0), due = settle(), ex = S.list('expense').sort((x, y) => y.day - x.day);
     const money = (e, k) => e.cur === 'TWD' ? ntd(e.amount * k) : yen(e.amount * k), by = k => k ? `${esc(nameOf(k))}付` : '誰付的？', both = v => `，兩人一共 ${v}`;
-    const line = (e, whole) => { const f = forOf(e), k = whole ? 1 : shareOf(e); return `<li><button type="button" class="row" data-exp="${e.id}"><span><b>${esc(e.title)}</b> <em>${e.cat === 'settle' ? `${esc(nameOf(e.paid))}還${esc(nameOf(e.for))}` : f === 'each' ? '各付各的' : by(e.paid) + (f === 'both' || f === 'part' ? both(money(e, 1)) : f === 'own' ? '' : `，算${esc(nameOf(f))}`)}</em></span><strong>${money(e, k)}</strong></button></li>`; };
+    const line = e => { const f = forOf(e), k = shareOf(e, me); return `<li><button type="button" class="row" data-exp="${e.id}"><span><b>${esc(e.title)}</b> <em>${e.cat === 'settle' ? `${esc(nameOf(e.paid))}還${esc(nameOf(e.for))}` : f === 'each' ? '各付各的' : by(e.paid) + (f === 'both' || f === 'part' ? both(money(e, 1)) : f === 'own' ? '' : `，算${esc(nameOf(f))}`)}</em></span><strong>${money(e, k)}</strong></button></li>`; };
     const spent = S.items().filter(it => +it.cost), row = it => `<li><button type="button" class="row" data-${it.kind === 'leg' ? 'leg' : 'stop'}="${it.id}"><span><b>${esc(it.title)}</b> <em>${pair(it) ? by(it.payer) + both(cash({ ...it, twd: paidTwd(it) != null && { v: paidTwd(it) * 2, c: it.cost } }, paidTwd(it) != null ? it.cost : it.cost * 2)) : it.payer ? '各付各的' : by()}</em></span><strong>${cash(it, it.cost)}</strong></button></li>`;
-    const mine = ex.filter(shareOf), rest = ex.filter(e => !shareOf(e)), me = meIs();
-    return `<h2>預算</h2><div class="curs" role="group" aria-label="金額顯示">${[['', '照付款幣別'], ['TWD', '全部台幣'], ['JPY', '全部日圓']].map(([k, v]) => `<button type="button" data-act="showcur" data-id="${k}" aria-pressed="${ls('showcur') === k}">${v}</button>`).join('')}</div>${ls('showcur') ? `<p class="hint">用 1 日圓＝${b.r} 台幣換算，實際刷卡金額會不太一樣。</p>` : ''}<p class="big"><b>${roll('all', used)}</b><span>${me ? `${esc(nameOf(me))}的份` : '一個人的份'}，只算已經記下來的</span></p>${syncLine()}
+    const mine = ex.filter(e => shareOf(e, me)), rest = ex.length - mine.length, them = me && otherOf(me);
+    return `<h2>預算</h2>${named() ? `<div class="curs whom" role="group" aria-label="看誰的帳">${['a', 'b'].map(k => `<button type="button" data-act="whom" data-id="${k}" aria-pressed="${k === me}">${esc(nameOf(k))}的帳</button>`).join('')}</div>` : ''}<div class="curs" role="group" aria-label="金額顯示">${[['', '照付款幣別'], ['TWD', '全部台幣'], ['JPY', '全部日圓']].map(([k, v]) => `<button type="button" data-act="showcur" data-id="${k}" aria-pressed="${ls('showcur') === k}">${v}</button>`).join('')}</div>${ls('showcur') ? `<p class="hint">用 1 日圓＝${b.r} 台幣換算，實際刷卡金額會不太一樣。</p>` : ''}<p class="big"><b>${roll('all', used)}</b><span>${me ? `${esc(nameOf(me))}的份` : '一個人的份'}，只算已經記下來的</span></p>${syncLine()}
       <div class="gauges">${b.rows.map(gauge).join('')}</div>
       <button type="button" class="addbtn" data-act="expense">記一筆花費</button>
       ${ex.length || spent.length ? `<h3>結算</h3><p class="owe">${due.net ? `<span><b>${esc(nameOf(due.net > 0 ? 'b' : 'a'))}</b> 給 <b>${esc(nameOf(due.net > 0 ? 'a' : 'b'))}</b></span><strong>${ntd(Math.abs(due.net))}</strong><button type="button" data-act="settle">已還</button>` : '<span>互不相欠</span>'}</p>${due.blank ? `<p class="hint">${due.blank} 筆還沒寫誰付的，沒有算進來。</p>` : ''}
-      <h3>記帳${me ? `（${esc(nameOf(me))}的份）` : ''}</h3><div class="exp">${trip.days.filter(d => [...mine, ...spent].some(e => e.day === d.n)).reverse().map(d => `<h4>${md(d)} 週${d.wd}</h4><ul>${mine.filter(e => e.day === d.n).map(e => line(e)).join('')}${spent.filter(it => it.day === d.n).map(row).join('')}</ul>`).join('')}</div>${rest.length ? `<details class="more"><summary>只算${esc(nameOf(otherOf(me)))}的 ${rest.length} 筆</summary><ul class="exp">${rest.map(e => line(e, true)).join('')}</ul></details>` : ''}` : ''}
+      <h3>記帳${me ? `（${esc(nameOf(me))}的份）` : ''}</h3><div class="exp">${trip.days.filter(d => [...mine, ...spent].some(e => e.day === d.n)).reverse().map(d => `<h4>${md(d)} 週${d.wd}</h4><ul>${mine.filter(e => e.day === d.n).map(e => line(e)).join('')}${spent.filter(it => it.day === d.n).map(row).join('')}</ul>`).join('')}</div>${rest ? `<button type="button" class="other" data-act="whom" data-id="${them}">還有 ${rest} 筆只算${esc(nameOf(them))}的，切過去看</button>` : ''}` : ''}
       <details class="more"><summary>每天花多少</summary><ul class="exp">${trip.days.map(d => `<li><span>${md(d)} 週${d.wd}</span><strong>${ntd(b.byDay[d.n])}</strong></li>`).join('')}</ul></details>
       <details class="more"><summary>匯率與預算設定</summary><form class="fields" data-form="caps"><label>1 日圓換多少台幣<input name="rate" inputmode="decimal" value="${b.r}"></label><label>吃喝預算（每人 NT$）<input name="eat" inputmode="numeric" value="${b.rows[3].cap || ''}"></label><label>玩樂購物預算（每人 NT$）<input name="fun" inputmode="numeric" value="${b.rows[4].cap || ''}"></label>${named() ? `<label>第一個人的名字<input name="na" maxlength="12" value="${esc(nameOf('a'))}"></label><label>第二個人的名字<input name="nb" maxlength="12" value="${esc(nameOf('b'))}"></label><label>這台裝置是誰在用<select name="me"><option value="a">${esc(nameOf('a'))}</option><option value="b" ${meIs() === 'b' ? 'selected' : ''}>${esc(nameOf('b'))}</option></select></label>` : ''}<button type="submit">儲存設定</button></form></details>
       <details class="more"><summary>已付款明細（一人份）</summary><ul class="exp">${trip.budget.flights.map(f => `<li><span><b>${esc(f[0])}</b><em>兩人一共 ${ntd(f[1])}</em></span><strong>${ntd(f[1] / 2)}</strong></li>`).join('')}${trip.stays.map(s => `<li><span><b>${esc(s.name)}</b><em>${s.date}，兩人一共 ${ntd(s.twd)}</em></span><strong>${ntd(s.twd / 2)}</strong></li>`).join('')}<li><span><b>四國租車</b><em>${trip.carDate}，兩人一共 ${ntd(trip.budget.car)}</em></span><strong>${ntd(trip.budget.car / 2)}</strong></li></ul></details>`;
@@ -312,7 +313,7 @@ const PAGES = {
 function renderPage(force) { const p = $('#page'), t = p.scrollTop; if (!force && p.contains(document.activeElement) && document.activeElement.matches('input, select, textarea')) return; const was = p.dataset.tab === tab ? openOnes(p) : []; p.dataset.tab = tab; if (tab === 'rail') return Rail.show(p, railCtx()); p.innerHTML = `<div class="wrap">${PAGES[tab]()}</div>`; reopen(p, was); p.scrollTop = t; fillBlobs(p); animate(p); }
 const railCtx = () => ({ city: (trip.days.find(d => d.date === todayStr())?.city) || view.city || pickCity.id, stops: id => cityOf(id).days.flatMap(n => stopsOf(n)), beds: id => trip.stays.filter(s => s.city === id).map(s => ({ name: s.name, date: s.date, ll: s.ll, st: s.st || [] })) });
 function setTab(t) {
-  const same = tab === t; tab = t; $('#toast').classList.remove('on'); document.body.dataset.tab = t; hush(); $$('#tabs button').forEach(b => b.toggleAttribute('aria-current', b.dataset.tab === t));
+  const same = tab === t; tab = t; if (!same) look = null; $('#toast').classList.remove('on'); document.body.dataset.tab = t; hush(); $$('#tabs button').forEach(b => b.toggleAttribute('aria-current', b.dataset.tab === t));
   $('#page').hidden = t === 'map'; $('#sheet').hidden = t !== 'map'; hud();
   if (t === 'map') renderSheet(); else { renderPage(true); if (!same) $('#page').scrollTop = 0; }
   dispatchEvent(new CustomEvent('tour', { detail: 'tab:' + t }));
@@ -629,6 +630,7 @@ document.addEventListener('click', async e => {
     case 'settle': return askWho(settleDlg);
     case 'addleg': return addLegDlg();
     case 'copysql': await navigator.clipboard.writeText(await (await fetch('supabase.sql')).text()); return toast('已複製 SQL');
+    case 'whom': look = d.id; renderPage(true); return $('.whom').scrollIntoView({ block: 'center' });
     case 'syncnow': await S.sync(); return toast(S.syncState.msg);
     case 'sharesync': { const c = await S.syncConfig(), text = `專案網址：${c.url}\n公開金鑰：${c.key}\n同步碼：${await S.syncCode()}`; if (navigator.share) return navigator.share({ text }).catch(() => {}); await navigator.clipboard.writeText(text); return toast('已複製設定'); }
   }
