@@ -31,7 +31,7 @@ async function find() {
     const { coords: p } = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 })), all = (await (await fetch('stops.json')).json()).map(s => [far([s[1], s[2]], [p.longitude, p.latitude]), s]).sort((a, b) => a[0] - b[0]), [km, s] = all[0];
     if (p.accuracy > 1000) return show('定位太模糊', `誤差約 ${metres(p.accuracy / 1000)}。到 iPhone 的設定打開「精確位置」再試一次。`);
     if (km > RANGE) return show('在城市外面', `最近的車站有 ${metres(km)}，走不到。`);
-    show(s[0], `${s[5]}，${km * 1000 <= (s[6] ? 40 : 200) + Math.min(p.accuracy, 100) ? '就在旁邊，可能已經在站裡。' : `走路約 ${walk(km)} 分，到車站中心直線 ${metres(km)}。`}${s[4] < 0 ? '這站在鐵道圖上沒畫。' : ''}iPhone 回報的定位誤差約 ${metres(p.accuracy / 1000)}${p.accuracy > 150 ? '，可能不準' : ''}。`);
+    show(s[0], `${s[5]}，${km * 1000 <= (s[6] ? 40 : 200) + Math.min(p.accuracy, 100) ? '站就在附近。' : `走路約 ${walk(km)} 分，到車站中心直線 ${metres(km)}。`}${s[4] < 0 ? '這站在鐵道圖上沒畫。' : ''}iPhone 回報的定位誤差約 ${metres(p.accuracy / 1000)}${p.accuracy > 150 ? '，可能不準' : ''}。`);
     const had = new Set([s[0]]); for (const [k, x] of all) { if (had.size === 5 || k > 1.5) break; if (had.has(x[0])) continue; had.add(x[0]); const li = document.createElement('li'), n = document.createElement('span'), t = document.createElement('span'); n.textContent = x[0]; t.textContent = `走路約 ${walk(k)} 分`; li.append(n, t); $('#more').append(li); }
     $('#go').href = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${s[5]} ${s[0]}${s[6] ? '停留場' : '駅'}`)}&travelmode=walking`; $('#go').hidden = false;
   } catch (e) { show('抓不到位置', e?.code === 1 ? 'Safari 沒有定位權限。點網址列旁邊的選單，選「網站設定」，把「位置」改成「允許」，再按重新定位。' : e?.code ? '走到空曠一點的地方再按一次。' : '車站資料沒下載好，連上網路再按一次。'); }
