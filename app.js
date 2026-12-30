@@ -96,7 +96,7 @@ const todos = () => { const n = trip.days.find(d => d.date >= todayStr())?.n || 
 
 /* ---- 誰付的錢：a、b 兩個人，名字會同步，「我是誰」只記在這支手機 ---- */
 const setv = id => S.list('set').find(x => x.id === 'set_' + id)?.v, nameOf = k => setv('n' + k) || trip.people?.[k] || (k === 'a' ? '第一人' : '第二人'), named = () => !!(setv('na') || trip.people);
-const VER = 74; // 和 sw.js 的 shell-v 一起加
+const VER = 75; // 和 sw.js 的 shell-v 一起加
 const meIs = () => { try { return localStorage.getItem('me'); } catch { return null; } }, meSet = k => { try { localStorage.setItem('me', k); S.setWho(k); } catch { /* 無痕模式 */ } }, otherOf = k => k === 'a' ? 'b' : 'a';
 const forOf = e => e.for || (e.split ? 'both' : e.paid || 'own');
 function settle() { // net：b 欠 a 多少台幣
@@ -118,15 +118,23 @@ const shareOf = (e, me = meIs()) => { const f = forOf(e); return e.cat === 'sett
 const hm = t => `${new Date(t).toDateString() === new Date().toDateString() ? '' : `${new Date(t).getMonth() + 1}/${new Date(t).getDate()} `}${new Date(t).toTimeString().slice(0, 5)}`;
 const syncLine = () => { const { on, at, msg } = S.syncState, me = meIs(), wait = S.pending(), them = me && S.seenAt(otherOf(me)); return on ? `<div class="synced"><p>${esc(at ? `${msg}，${hm(at)}` : '同步中')}${wait ? `，還有 ${wait} 筆沒傳出去` : ''}${me && named() ? `<br>${esc(nameOf(otherOf(me)))}的手機${them ? `上次同步 ${hm(them)}` : '還沒更新到新版'}` : ''}</p><button type="button" data-act="syncnow">立刻同步</button></div>` : ''; };
 
+/* 記帳的一行：預算頁和分類明細共用 */
+function entries(me) {
+  const money = (e, k) => e.cur === 'TWD' ? ntd(e.amount * k) : yen(e.amount * k), by = k => k ? `${esc(nameOf(k))}付` : '誰付的？', both = v => `，兩人一共 ${v}`;
+  const line = e => { const f = forOf(e), k = shareOf(e, me); return `<li><button type="button" class="row" data-exp="${e.id}"><span><b>${esc(e.title)}</b> <em>${e.cat === 'settle' ? `${esc(nameOf(e.paid))}還${esc(nameOf(e.for))}` : f === 'each' ? '各付各的' : by(e.paid) + (f === 'both' || f === 'part' ? both(money(e, 1)) : f === 'own' ? '' : `，算${esc(nameOf(f))}`)}</em></span><strong>${money(e, k)}</strong></button></li>`; };
+  const row = it => `<li><button type="button" class="row" data-${it.kind === 'leg' ? 'leg' : 'stop'}="${it.id}"><span><b>${esc(it.title)}</b> <em>${pair(it) ? by(it.payer) + both(cash({ ...it, twd: paidTwd(it) != null && { v: paidTwd(it) * 2, c: it.cost } }, paidTwd(it) != null ? it.cost : it.cost * 2)) : it.payer ? '各付各的' : by()}</em></span><strong>${cash(it, it.cost)}</strong></button></li>`;
+  return { line, row };
+}
+const catOf = it => it.kind === 'leg' ? 'move' : typeOf(it) === 'eat' ? 'eat' : 'fun', worth = (e, me) => (e.cur === 'TWD' ? +e.amount : e.amount * rate()) * shareOf(e, me), twdOf = it => paidTwd(it) ?? (+it.cost || 0) * rate();
 /* ---- 預算（只算自己的份，新台幣） ---- */
 function budget(me = meIs()) {
   const b = trip.budget, r = rate(), all = S.items(), ex = S.list('expense'), set = id => { const v = S.list('set').find(x => x.id === 'set_' + id)?.v; return v ? +v : null; };
   const byDay = Object.fromEntries(trip.days.map(d => [d.n, 0])), sum = { move: 0, eat: 0, fun: 0 };
   for (const it of all) {
-    const v = paidTwd(it) ?? (+it.cost || 0) * r; if (!v) continue; // 只算自己填的，方案上的票價只當參考
-    sum[it.kind === 'leg' ? 'move' : typeOf(it) === 'eat' ? 'eat' : 'fun'] += v; byDay[it.day] += v;
+    const v = twdOf(it); if (!v) continue; // 只算自己填的，方案上的票價只當參考
+    sum[catOf(it)] += v; byDay[it.day] += v;
   }
-  for (const e of ex) { if (e.cat === 'pre' || e.cat === 'settle') continue; const v = e.cur === 'TWD' ? +e.amount : e.amount * r, each = v * shareOf(e, me); sum[e.cat] += each; byDay[e.day] += each; }
+  for (const e of ex) { if (e.cat === 'pre' || e.cat === 'settle') continue; const each = worth(e, me); sum[e.cat] += each; byDay[e.day] += each; }
   return { r, byDay, rows: [
     { id: 'flight', name: '機票', used: b.flight / 2, cap: b.flight / 2, paid: true },
     { id: 'stay', name: '住宿', used: b.stay / 2, cap: b.stay / 2, paid: true },
@@ -141,8 +149,16 @@ function animate(root) {
   for (const el of $$('.track', root)) { const k = 'bar' + el.closest('.gauge').dataset.g, p = el.dataset.p, from = lastNum[k] ?? 0, set = x => { $('i', el).style.width = x + '%'; $('u', el).style.left = x + '%'; }; set(from); void el.offsetWidth; requestAnimationFrame(() => set(p)); lastNum[k] = p; }
 }
 const party = () => confetti({ particleCount: 70, spread: 80, startVelocity: 34, origin: { y: 0.72 }, colors: ['#f1f5f7', '#bfe0ec', '#f27a62'], disableForReducedMotion: true, zIndex: 70 });
-const gauge = x => `<div class="gauge ${x.cap && x.used > x.cap + 1 ? 'over' : ''}" data-g="${x.id}"><b>${x.name}</b><span>${roll(x.id, x.used)}</span><em>${x.paid ? '已付清' : x.cap ? `/ ${Math.round(inCur(x.cap)).toLocaleString()}` : `<button type="button" data-act="cap" data-id="${x.id}">設預算</button>`}</em></div>`;
+const gauge = x => `<div class="gauge ${x.cap && x.used > x.cap + 1 ? 'over' : ''}" data-g="${x.id}" data-act="cat" data-id="${x.id}"><b><button type="button" data-act="cat" data-id="${x.id}">${x.name}</button></b><span>${roll(x.id, x.used)}</span><em>${x.paid ? '已付清' : x.cap ? `/ ${Math.round(inCur(x.cap)).toLocaleString()}` : `<button type="button" data-act="cap" data-id="${x.id}">設預算</button>`}</em></div>`;
 
+/* 點預算的一類，列出算進去的每一筆，加起來等於那一類的數字 */
+let catBack = null; // 從明細點進某一筆，關掉後回到明細
+function catDlg(id) {
+  const me = look || meIs(), x = budget(me).rows.find(r => r.id === id), { line, row } = entries(me), b = trip.budget, fixed = (n, em, v) => `<li><span><b>${esc(n)}</b> <em>${esc(em)}</em></span><strong>${ntd(v)}</strong></li>`;
+  const pre = id === 'flight' ? b.flights.map(f => fixed(f[0], `兩人一共 ${ntd(f[1])}`, f[1] / 2)) : id === 'stay' ? trip.stays.map(s => fixed(s.name, `${s.date}，兩人一共 ${ntd(s.twd)}`, s.twd / 2)) : id === 'move' ? [fixed('四國租車', `${trip.carDate}，兩人一共 ${ntd(b.car)}`, b.car / 2)] : [];
+  const ex = S.list('expense').filter(e => e.cat === id && shareOf(e, me)), its = S.items().filter(it => +it.cost && catOf(it) === id), days = trip.days.map(d => ({ d, e: ex.filter(e => e.day === d.n), i: its.filter(it => it.day === d.n) })).filter(g => g.e.length || g.i.length).reverse(), n = ex.length + its.length + pre.length;
+  openDlg(`<h2>${x.name}</h2><p>${me && named() ? `${esc(nameOf(me))}的份，` : ''}${n} 筆，一共 <b>${ntd(x.used)}</b>${x.paid || !x.cap ? '' : x.used > x.cap + 1 ? `，超出預算 ${ntd(x.used - x.cap)}` : `，預算還剩 ${ntd(x.cap - x.used)}`}</p><div class="exp catlist">${days.map(g => `<h4>${md(g.d)} 週${g.d.wd}<span>${ntd(g.e.reduce((a, e) => a + worth(e, me), 0) + g.i.reduce((a, it) => a + twdOf(it), 0))}</span></h4><ul>${g.e.map(line).join('')}${g.i.map(row).join('')}</ul>`).join('')}${pre.length ? `${days.length ? '<h4>出發前付的</h4>' : ''}<ul>${pre.join('')}</ul>` : ''}${n ? '' : '<p>還沒有記這一類的花費。</p>'}</div>`);
+}
 /* ---- 天氣 ---- */
 const sky = k => `<img class="wi" src="vendor/weather/${k}.svg" alt="">`;
 const chipWx = d => { const w = W.at(d.city, d.date); return w ? `<span class="wx" title="${w.word}">${sky(w.kind)}${w.max}°</span>` : ''; };
@@ -298,9 +314,7 @@ const PAGES = {
   },
   budget() {
     const me = look || meIs(), b = budget(me), used = b.rows.reduce((a, x) => a + x.used, 0), due = settle(), ex = S.list('expense').sort((x, y) => y.day - x.day);
-    const money = (e, k) => e.cur === 'TWD' ? ntd(e.amount * k) : yen(e.amount * k), by = k => k ? `${esc(nameOf(k))}付` : '誰付的？', both = v => `，兩人一共 ${v}`;
-    const line = e => { const f = forOf(e), k = shareOf(e, me); return `<li><button type="button" class="row" data-exp="${e.id}"><span><b>${esc(e.title)}</b> <em>${e.cat === 'settle' ? `${esc(nameOf(e.paid))}還${esc(nameOf(e.for))}` : f === 'each' ? '各付各的' : by(e.paid) + (f === 'both' || f === 'part' ? both(money(e, 1)) : f === 'own' ? '' : `，算${esc(nameOf(f))}`)}</em></span><strong>${money(e, k)}</strong></button></li>`; };
-    const spent = S.items().filter(it => +it.cost), row = it => `<li><button type="button" class="row" data-${it.kind === 'leg' ? 'leg' : 'stop'}="${it.id}"><span><b>${esc(it.title)}</b> <em>${pair(it) ? by(it.payer) + both(cash({ ...it, twd: paidTwd(it) != null && { v: paidTwd(it) * 2, c: it.cost } }, paidTwd(it) != null ? it.cost : it.cost * 2)) : it.payer ? '各付各的' : by()}</em></span><strong>${cash(it, it.cost)}</strong></button></li>`;
+    const { line, row } = entries(me), spent = S.items().filter(it => +it.cost);
     const mine = ex.filter(e => shareOf(e, me)), rest = ex.length - mine.length, them = me && otherOf(me);
     return `<h2>預算</h2>${named() ? `<div class="curs whom" role="group" aria-label="看誰的帳">${['a', 'b'].map(k => `<button type="button" data-act="whom" data-id="${k}" aria-pressed="${k === me}">${esc(nameOf(k))}的帳<small>${ntd(budget(k).rows.reduce((a, x) => a + x.used, 0))}</small></button>`).join('')}</div>` : ''}<div class="curs" role="group" aria-label="金額顯示">${[['', '照付款幣別'], ['TWD', '全部台幣'], ['JPY', '全部日圓']].map(([k, v]) => `<button type="button" data-act="showcur" data-id="${k}" aria-pressed="${ls('showcur') === k}">${v}</button>`).join('')}</div>${ls('showcur') ? `<p class="hint">用 1 日圓＝${b.r} 台幣換算，實際刷卡金額會不太一樣。</p>` : ''}<p class="big"><b>${roll('all', used)}</b><span>${me ? `${esc(nameOf(me))}的份` : '一個人的份'}，只算已經記下來的</span></p>${syncLine()}
       <div class="gauges">${b.rows.map(gauge).join('')}</div>
@@ -598,6 +612,7 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button, [data-act]'); if (!b) return; const d = b.dataset;
   if (d.tab) { if (d.tab === 'map' && tab === 'map') return goRegion(); return setTab(d.tab); }
   if (d.day && !d.act) { const n = +d.day; return view.level === 'city' && cityOf(view.city).days.includes(n) ? goCity(view.city, n) : goDay(n); }
+  if (b.closest('.catlist')) catBack = $('#dlg h2').textContent;
   if (d.leg) return legDlg(d.leg);
   if (d.stop) return stopView(d.stop);
   if (d.photo) return gallery(d.photo);
@@ -628,6 +643,7 @@ document.addEventListener('click', async e => {
     case 'install': return installDlg();
     case 'copyurl': await navigator.clipboard.writeText(location.origin + location.pathname); return toast('已複製網址');
     case 'todo': return $('.alerts').scrollIntoView({ behavior: 'smooth' });
+    case 'cat': return catDlg(d.id);
     case 'budget': return setTab('budget');
     case 'showcur': ls('showcur', d.id); for (const k in lastNum) if (!k.startsWith('bar')) delete lastNum[k]; return renderPage(true);
     case 'cap': { const i = $(`[data-form=caps] [name=${d.id}]`); if (i) i.closest('details').open = true; i?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return i?.focus({ preventScroll: true }); }
@@ -761,6 +777,7 @@ async function renew() {
   location.reload();
 }
 let sized; addEventListener('resize', () => { if (!trip) return; syncPad(); M.tidy(); clearTimeout(sized); sized = setTimeout(() => { if (dlg.open) return; syncPad(); M.refit(); }, 250); });
+dlg.addEventListener('close', () => { const c = catBack; catBack = null; if (c) setTimeout(() => { if (tab === 'budget' && !dlg.open) catDlg(budget().rows.find(r => r.name === c).id); }, 150); });
 dlg.addEventListener('close', () => setTimeout(() => { if (trip && !dlg.open) { scrollTo(0, 0); syncPad(); M.refit(); } }, 350));
 // 等鍵盤收完、畫面高度穩定再讓地圖起飛
 const settled = async () => { scrollTo(0, 0); let h = -1, same = 0; for (let i = 0; i < 14 && same < 3; i++) { const v = (visualViewport?.height || innerHeight) + innerHeight; same = v === h ? same + 1 : 0; h = v; await wait(80); } scrollTo(0, 0); };
