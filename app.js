@@ -96,7 +96,7 @@ const todos = () => { const n = trip.days.find(d => d.date >= todayStr())?.n || 
 
 /* ---- 誰付的錢：a、b 兩個人，名字會同步，「我是誰」只記在這支手機 ---- */
 const setv = id => S.list('set').find(x => x.id === 'set_' + id)?.v, nameOf = k => setv('n' + k) || trip.people?.[k] || (k === 'a' ? '第一人' : '第二人'), named = () => !!(setv('na') || trip.people);
-const VER = 71; // 和 sw.js 的 shell-v 一起加
+const VER = 72; // 和 sw.js 的 shell-v 一起加
 const meIs = () => { try { return localStorage.getItem('me'); } catch { return null; } }, meSet = k => { try { localStorage.setItem('me', k); S.setWho(k); } catch { /* 無痕模式 */ } }, otherOf = k => k === 'a' ? 'b' : 'a';
 const forOf = e => e.for || (e.split ? 'both' : e.paid || 'own');
 function settle() { // net：b 欠 a 多少台幣
@@ -313,7 +313,7 @@ const PAGES = {
   },
 };
 function renderPage(force) { const p = $('#page'), t = p.scrollTop; if (!force && p.contains(document.activeElement) && document.activeElement.matches('input, select, textarea')) return; const was = p.dataset.tab === tab ? openOnes(p) : []; p.dataset.tab = tab; if (tab === 'rail') return Rail.show(p, railCtx()); p.innerHTML = `<div class="wrap">${PAGES[tab]()}</div>`; reopen(p, was); p.scrollTop = t; fillBlobs(p); animate(p); }
-const railCtx = () => ({ city: (trip.days.find(d => d.date === todayStr())?.city) || view.city || pickCity.id, stops: id => cityOf(id).days.flatMap(n => stopsOf(n)), beds: id => trip.stays.filter(s => s.city === id).map(s => ({ name: s.name, date: s.date, ll: s.ll, st: s.st || [] })) });
+const railCtx = () => ({ ios: isIOS, guide: n => openDlg(Rail.guide(n)), city: (trip.days.find(d => d.date === todayStr())?.city) || view.city || pickCity.id, stops: id => cityOf(id).days.flatMap(n => stopsOf(n)), beds: id => trip.stays.filter(s => s.city === id).map(s => ({ name: s.name, date: s.date, ll: s.ll, st: s.st || [] })) });
 function setTab(t) {
   const same = tab === t; tab = t; if (!same) look = null; $('#toast').classList.remove('on'); document.body.dataset.tab = t; hush(); $$('#tabs button').forEach(b => b.toggleAttribute('aria-current', b.dataset.tab === t));
   $('#page').hidden = t === 'map'; $('#sheet').hidden = t !== 'map'; hud();
@@ -555,7 +555,7 @@ async function photoView(id) {
 /* ---- 說明：教學與放到 iPhone 桌面 ---- */
 const ua = navigator.userAgent, isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const inApp = /Line\/|FBAN|FBAV|Instagram|CriOS|FxiOS|EdgiOS/.test(ua);
-function helpDlg() { openDlg(`<h2>需要什麼</h2><ul class="menu"><li><button type="button" data-act="tour">怎麼用這個地圖</button></li><li><button type="button" data-act="install">放到 iPhone 桌面</button></li><li><button type="button" data-act="marks">地標有哪些、照片是誰拍的</button></li></ul>`); }
+function helpDlg() { openDlg(`<h2>需要什麼</h2><ul class="menu"><li><button type="button" data-act="tour">怎麼用這個地圖</button></li><li><button type="button" data-act="install">放到 iPhone 桌面</button></li>${isIOS ? '<li><button type="button" data-act="geo" data-n="0">打開定位，找最近的車站</button></li>' : ''}<li><button type="button" data-act="marks">地標有哪些、照片是誰拍的</button></li></ul>`); }
 function marksDlg() { openDlg(`<h2>地圖上的地標</h2><p>照片來自 Wikimedia Commons，只裁下建築本身。開場的飛機用 <a href="https://github.com/Flightradar24/fr24-3d-models" target="_blank" rel="noopener">Flightradar24 的開源 A320 模型</a>（GPL-2.0）重新上色算圖，車子用 <a href="https://github.com/osrf/car_demo" target="_blank" rel="noopener">OSRF 的開源車模</a>（Apache-2.0）。</p><ul class="lic">${LANDMARKS.map(l => { const p = PHOTOS[l.name]; return `<li><b>${esc(l.name)}</b>${p ? `<br><a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(p.t.replace(/ /g, '_'))}" target="_blank" rel="noopener">${esc(p.by)}</a>，${esc(p.lic)}` : ''}</li>`; }).join('')}</ul>`); }
 const SH = { dots: '<circle cx="40" cy="40" r="26"/><path d="M29 40h.01M40 40h.01M51 40h.01" stroke-width="5"/>', share: '<path d="M28 34h-6v32h36V34h-6M40 50V14M29 24l11-11 11 11"/>', add: '<rect x="16" y="16" width="48" height="48" rx="11"/><path d="M40 29v22M29 40h22"/>' };
 function installDlg() {
@@ -610,6 +610,8 @@ document.addEventListener('click', async e => {
     case 'pick': { const i = $('#picker'); i.value = ''; i.dataset.day = d.day; i.dataset.stay = d.stay || ''; i.dataset.ref = d.ref || ''; i.dataset.item = d.item || ''; i.multiple = !d.stay; return i.click(); }
     case 'insert': return tour?.practice ? tour.practice(d) : stopDlg({ day: +d.day, time: d.time });
     case 'marks': return marksDlg();
+    case 'geo': return openDlg(Rail.guide(d.n === undefined ? undefined : +d.n));
+    case 'georetry': dlg.close(); if (tab !== 'rail') setTab('rail'); return Rail.retry();
     case 'railnote': return openDlg(Rail.note());
     case 'cars': return openDlg(Rail.cars());
     case 'cash': openDlg(Rail.cars()); return $('#cash', dlg).scrollIntoView({ block: 'start' });

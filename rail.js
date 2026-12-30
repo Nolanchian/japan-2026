@@ -70,32 +70,46 @@ function open(id) {
 const load = async () => data ||= await (await fetch('rail.json')).json(), foot = km => km * 1.3 / 4.5 * 60; // 走路抓時速 4.5 公里、繞路三成
 // 離我最近的站：位置只在這支手機上算，不存也不同步
 const RANGE = 3; // 離最近的車站超過 3 公里，就當作離開城市，把按鈕收起來
-let stations, me = null, away = false, asked = false, busy = false;
+const beside = (k, s, err) => k * 1000 <= (s[6] ? 40 : 200) + Math.min(err, 100); // 座標只有車站正中央一點，月台和出口常離中心一兩百公尺，太近就不報距離
+let stations, me = null, away = false, asked = false, busy = false, again = false;
 const metres = km => km < 0.95 ? `${Math.max(10, Math.round(km * 100) * 10)} 公尺` : `${km.toFixed(1)} 公里`;
 const where = age => new Promise((ok, no) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => ok(p.coords), no, { enableHighAccuracy: true, timeout: 15000, maximumAge: age }) : no({ code: 2 }));
 function drawMe() { // 圖不照比例，畫不出人在哪，所以把最近的站圈起來
-  const b = $('.here'), on = !!me?.near && me.city === city; el.querySelector('.me')?.remove(); $('.locate').hidden = away; $('.locate').classList.toggle('small', !!me?.near); b.hidden = !(on || me?.say); if (b.hidden) return; if (me.say) { b.innerHTML = esc(me.say) + (me.safari ? `<a class="big" href="${esc('x-safari-' + new URL('near.html', location.href).href)}">用 Safari 找最近的站</a>` : '') + (me.map ? '<a href="https://www.google.com/maps/search/?api=1&query=%E9%A7%85" target="_blank" rel="noopener">先用 Google 地圖找附近的車站</a>' : ''); return; }
+  const b = $('.here'), on = !!me?.near && me.city === city; el.querySelector('.me')?.remove(); $('.locate').hidden = away; $('.locate').classList.toggle('small', !!me?.near); b.hidden = !(on || me?.say); if (b.hidden) return; if (me.say) { b.innerHTML = esc(me.say) + (me.how ? '<button type="button" class="how" data-act="geo">看怎麼打開</button>' : '') + (me.map ? '<a href="https://www.google.com/maps/search/?api=1&query=%E9%A7%85" target="_blank" rel="noopener">先用 Google 地圖找附近的車站</a>' : ''); return; }
   const [k, s] = me.near, i = s[4], d = data[city], q = i < 0 ? me.drawn : null, kind = s[6] ? '停留場' : '駅', go = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${s[5]} ${s[0]}${kind}`)}&travelmode=walking`;
-  b.innerHTML = `離你最近的站<b>${esc(s[0])}</b>走路約 ${Math.max(1, Math.round(foot(k)))} 分<span class="rest">，直線 ${metres(k)}。<a href="${esc(go)}" target="_blank" rel="noopener">帶我走過去</a>${i < 0 ? `<br>這站在${esc(s[5])}上，圖上沒畫。圖上最近的是${esc(q[1][0])}，走路約 ${Math.max(1, Math.round(foot(q[0])))} 分。` : !d.st[i].n.split('・').includes(s[0].replace(/駅$/, '')) ? `<br>圖上和${esc(d.st[i].n)}畫在一起。` : ''}${me.next.length ? `<br>附近還有${me.next.map(([k, s]) => `${esc(s[0])} ${Math.max(1, Math.round(foot(k)))} 分`).join('、')}。` : ''}${me.err > 150 ? `<br>定位誤差約 ${metres(me.err / 1000)}，最近的站可能不準。` : ''}</span>`;
+  b.innerHTML = `離你最近的站<b>${esc(s[0])}</b>${beside(k, s, me.err) ? '就在旁邊<span class="rest">，可能已經在站裡。' : `走路約 ${Math.max(1, Math.round(foot(k)))} 分<span class="rest">，到車站中心直線 ${metres(k)}。`}<a href="${esc(go)}" target="_blank" rel="noopener">帶我走過去</a>${i < 0 ? `<br>這站在${esc(s[5])}上，圖上沒畫。圖上最近的是${esc(q[1][0])}，走路約 ${Math.max(1, Math.round(foot(q[0])))} 分。` : !d.st[i].n.split('・').includes(s[0].replace(/駅$/, '')) ? `<br>圖上和${esc(d.st[i].n)}畫在一起。` : ''}${me.next.length ? `<br>附近還有${me.next.map(([k, s]) => `${esc(s[0])} ${Math.max(1, Math.round(foot(k)))} 分`).join('、')}。` : ''}${me.err ? `<br>iPhone 回報的定位誤差約 ${metres(me.err / 1000)}${me.err > 150 ? '，最近的站可能不準' : ''}。` : ''}</span>`;
   const at = i < 0 ? q?.[1][4] : i; if (at === undefined) return; const [x0, y0, x1, y1] = area(d.st[at]), r = 18, g = document.createElementNS(NS, 'rect'); for (const [a, v] of Object.entries({ class: 'me', x: x0 - r, y: y0 - r, width: x1 - x0 + r * 2, height: y1 - y0 + r * 2, rx: r })) g.setAttribute(a, v); $('svg > g').append(g);
 }
 async function locate(tap) { // tap：自己按的，會把圖帶到那一站；不是的話只更新文字
-  if (busy || !data) return; busy = true; const label = $('.locate span'); if (tap) { label.textContent = '定位中'; me = null; drawMe(); }
+  if (!data) return; if (busy) { again ||= tap; return; } busy = true; const label = $('.locate span'); if (tap) { label.textContent = '定位中'; me = null; drawMe(); }
   try {
-    const p = await where(tap ? 0 : 10000); asked = true; stations ||= await (await fetch('stops.json')).json(); const ll = [p.longitude, p.latitude], all = stations.map(s => [far([s[1], s[2]], ll), s]).sort((a, b) => a[0] - b[0]), near = all[0], err = p.accuracy || 0;
+    const p = await where(tap ? 0 : 10000); asked = true; try { localStorage.removeItem('geotry'); } catch { /* 沒關係 */ } stations ||= await (await fetch('stops.json')).json(); const ll = [p.longitude, p.latitude], all = stations.map(s => [far([s[1], s[2]], ll), s]).sort((a, b) => a[0] - b[0]), near = all[0], err = p.accuracy || 0;
     if (err > 1000) { if (tap) me = { say: `定位太模糊，誤差約 ${metres(err / 1000)}。到 iPhone 的設定打開「精確位置」再試一次。` }; }
     else if (near[0] > RANGE) { away = true; me = tap ? { say: `你離最近的車站有 ${metres(near[0])}，已經在城市外面，這個功能先收起來。回到城市再開鐵道頁就會出現。` } : null; }
     else {
       away = false; const c = near[1][3], had = new Set([near[1][0], c + near[1][4]]), next = []; for (const x of all) { if (next.length === 2 || x[0] > Math.min(1.5, near[0] + 0.8)) break; const id = x[1][3] + x[1][4]; if (had.has(x[1][0]) || x[1][4] >= 0 && had.has(id)) continue; had.add(x[1][0]); had.add(id); next.push(x); }
       me = { near, next, err, city: c, drawn: all.find(x => x[1][3] === c && x[1][4] >= 0) }; if (tap) { picked[c] = near[1][4] >= 0 ? near[1][4] : me.drawn[1][4]; delete seen[c]; open(c); }
     }
-  } catch (e) { if (tap) me = { map: !!e?.code, safari: e?.code === 1 && navigator.standalone === true, say: e?.code === 1 ? navigator.standalone === true ? '從主畫面打開時，iPhone 不給定位。改用 Safari 找，打開後選「允許」。' : 'iPhone 擋掉了定位。到「設定 → App → Safari → 位置」（舊版是「設定 → Safari → 位置」），把這個網站和「其他網站」改成「詢問」，再把這個 App 整個滑掉重開。' : e?.code ? '抓不到位置，走到空曠一點的地方再按一次。' : '車站資料還沒下載好，連上網路再按一次。' }; }
-  busy = false; label.textContent = '離我最近的站'; drawMe();
+  } catch (e) { if (tap) { const no = e?.code === 1; me = { map: !!e?.code, how: no && ctx.ios, say: no ? ctx.ios ? 'iPhone 沒有給定位。' : '瀏覽器擋掉了定位。點網址列旁邊的圖示，把位置改成允許，再按一次。' : e?.code ? '抓不到位置，走到空曠一點的地方再按一次。' : '車站資料還沒下載好，連上網路再按一次。' }; if (me.how) ctx.guide(); } }
+  busy = false; label.textContent = '離我最近的站'; drawMe(); if (again) { again = false; locate(true); } // 自動更新到一半時他按了，做完補跑一次
 }
 async function recheck() { // 已經允許過才自動更新，不會突然跳出詢問
   if (!el?.isConnected || document.visibilityState !== 'visible') return; if (!asked) try { asked = (await navigator.permissions.query({ name: 'geolocation' })).state === 'granted'; } catch { /* 舊版 Safari 查不到，就等他自己按 */ } if (asked) locate(false);
 }
 document.addEventListener('visibilitychange', recheck); setInterval(recheck, 60000);
+export const retry = () => locate(true);
+// 打開定位的教學：一次只講一步，畫成 iPhone 設定裡看到的樣子
+const row = (t, on) => `<li class="${on ? 'yes' : ''}">${t}${on ? '<svg viewBox="0 0 20 16" aria-label="選這個"><path d="M2 8l5 6L18 2"/></svg>' : ''}</li>`, trail = (...p) => `<p class="trail">${p.map(x => `<span>${x}</span>`).join('')}</p>`;
+const GUIDE = [
+  ['先讓 Safari 能定位', () => `${trail('設定', '隱私權與安全性', '定位服務', 'Safari 網站')}<ul class="mock">${row('永不')}${row('下次詢問')}${row('使用 App 期間', 1)}</ul><ul class="mock"><li>精確位置<i class="tog"></i></li></ul><p>最上面的「定位服務」總開關也要開著。</p>`],
+  ['讓網站可以問你', () => `${trail('設定', 'App', 'Safari', '位置')}<ul class="mock"><li class="cap">其他網站</li>${row('詢問', 1)}${row('拒絕')}${row('允許')}</ul><p>選「詢問」，每個網站要用位置前都得先問你。如果上面有列出 nolanchian.github.io，也改成「詢問」。</p><p>舊版 iPhone 的 Safari 直接在「設定」裡，沒有「App」那一層。</p>`],
+  ['把旅行地圖關掉重開', () => `<svg class="art" viewBox="0 0 200 150" aria-hidden="true"><rect x="62" y="38" width="76" height="104" rx="10"/><path d="M74 58h52M74 72h34"/><path class="hot" d="M100 122V12M86 26l14-14 14 14"/></svg><p>從螢幕最下面往上滑，停一下，再把旅行地圖的卡片往上滑掉。</p><p>只是切出去再切回來沒有用，iPhone 會記得剛才被拒絕。重開後回到鐵道頁，再按一次「離我最近的站」。</p>`],
+  ['iPhone 問的時候選允許', () => `<div class="ask"><b>想要使用你目前的位置</b><div><span>不允許</span><span class="yes">允許</span></div></div><p>按下面的按鈕，會再問一次。</p>`]
+];
+export function guide(n) {
+  const redo = +localStorage.getItem('geotry'); n = Math.max(0, Math.min(3, n ?? (redo ? 3 : 0))); if (n === 2) localStorage.setItem('geotry', 1); const [t, body] = GUIDE[n]; // 做完前三步又被擋，就直接從最後一步開始
+  return `<p class="nth">第 ${n + 1} 步，共 ${GUIDE.length} 步</p><h2>${t}</h2><div class="geo">${body()}${n === 3 ? `<p class="else">還是不行，就換一個方式找：</p><p class="alt"><a href="${esc('x-safari-' + new URL('near.html', location.href).href)}">用 Safari 找最近的站</a><a href="https://www.google.com/maps/search/?api=1&query=%E9%A7%85" target="_blank" rel="noopener">用 Google 地圖找車站</a></p>` : ''}</div><div class="turn">${n ? `<button type="button" data-act="geo" data-n="${n - 1}">上一步</button>` : ''}<button type="button" class="on" data-act="${n < 3 ? 'geo' : 'georetry'}" data-n="${n + 1}">${n < 3 ? '下一步' : '再試一次'}</button></div>`;
+}
 export async function eta(id, a, b) {
   const d = (await load())[id], walk = Math.max(1, Math.round(foot(far(a, b)))), by = ll => d.st.map((s, i) => [far(s.g, ll), i]).filter(q => q[0] < 1.8 && timed(d).has(q[1])).sort((x, y) => x[0] - y[0]).slice(0, 4); let best = null;
   for (const [ka, i] of by(a)) { const r = solve(d, i); for (const [kb, j] of by(b)) { if (i === j || Number.isNaN(r.min[j])) continue; const t = foot(ka) + foot(kb) + r.min[j] + 4; if (!best || t < best.t) best = { t, i, j }; } } // 4 分是進站和等車
@@ -116,7 +130,7 @@ export function cars() { // 站在乘客的角度：這台車刷卡就能搭，�
 }
 export function note() {
   const d = data[city], est = d.lines.filter(l => l.est).map(l => l.name);
-  return `<h2>時間怎麼算的</h2><p>圖保留方向、相對位置和路線交叉，站距不照比例。真正走不走得到，看點站後的「走路可到」。</p>${d.st.some(s => s.k) ? '<p>路線名稱後面的編號（例如 M20）是站號，和車站看板上的一樣。</p>' : ''}<p>主要車站之間用時刻表上實際的發車和到站時間，中間的小站按距離分配，會有一兩分鐘的誤差。</p><p>轉一次車加 ${CHANGE} 分，站外走路轉車另外算。沒有算等車的時間，郊外的車有些 15 到 30 分才一班。</p>${d.lines.some(l => l.id === 'HA') ? '<p>往機場的南海空港急行、JR 關空快速，還有往神戶的阪神快速急行，只畫這班車有停的站，中間的小站沒畫。</p>' : ''}${d.lines.some(l => l.id === 'KJ') ? '<p>JR 神戶線的小站用每站停的普通車算；三之宮、神戶、明石之間會用新快速算。</p>' : ''}${d.st.some((_, i) => !timed(d).has(i)) ? '<p>小一號的站是班次比較少的線，只畫位置，不寫分鐘。</p>' : ''}${est.length ? `<p>${esc(est.join('、'))}查不到完整時刻，是按距離和同類路線的速度估的。</p>` : ''}<p>「離我最近的站」用直線距離比，走路時間是估的。位置只在這支手機上算，不會存起來，也不會傳給對方。離最近的車站超過 ${RANGE} 公里，按鈕會先收起來。</p><p class="hint">時刻參考 JR 西日本、NAVITIME、ジョルダン、駅探；車站資料來自 <a href="https://github.com/Seo-4d696b75/station_database" target="_blank" rel="noopener">station_database</a>（CC BY-SA 4.0）。</p>`;
+  return `<h2>時間怎麼算的</h2><p>圖保留方向、相對位置和路線交叉，站距不照比例。真正走不走得到，看點站後的「走路可到」。</p>${d.st.some(s => s.k) ? '<p>路線名稱後面的編號（例如 M20）是站號，和車站看板上的一樣。</p>' : ''}<p>主要車站之間用時刻表上實際的發車和到站時間，中間的小站按距離分配，會有一兩分鐘的誤差。</p><p>轉一次車加 ${CHANGE} 分，站外走路轉車另外算。沒有算等車的時間，郊外的車有些 15 到 30 分才一班。</p>${d.lines.some(l => l.id === 'HA') ? '<p>往機場的南海空港急行、JR 關空快速，還有往神戶的阪神快速急行，只畫這班車有停的站，中間的小站沒畫。</p>' : ''}${d.lines.some(l => l.id === 'KJ') ? '<p>JR 神戶線的小站用每站停的普通車算；三之宮、神戶、明石之間會用新快速算。</p>' : ''}${d.st.some((_, i) => !timed(d).has(i)) ? '<p>小一號的站是班次比較少的線，只畫位置，不寫分鐘。</p>' : ''}${est.length ? `<p>${esc(est.join('、'))}查不到完整時刻，是按距離和同類路線的速度估的。</p>` : ''}<p>「離我最近的站」用直線距離比，走路時間是估的。距離算到車站正中央，大站的出口可能差一兩百公尺；在地下收不到衛星訊號，也會再偏一些。位置只在這支手機上算，不會存起來，也不會傳給對方。離最近的車站超過 ${RANGE} 公里，按鈕會先收起來。</p><p class="hint">時刻參考 JR 西日本、NAVITIME、ジョルダン、駅探；車站資料來自 <a href="https://github.com/Seo-4d696b75/station_database" target="_blank" rel="noopener">station_database</a>（CC BY-SA 4.0）。</p>`;
 }
 function fold(v) { // 收起來只留站名，地圖才看得清楚；記在這支手機，下次開一樣
   el.classList.toggle('folded', v); $('.fold').setAttribute('aria-expanded', !v); $('.fold span').textContent = v ? '展開' : '收起'; try { localStorage.setItem('railfold', v ? 1 : ''); } catch { /* 存不了就只記這次 */ }
