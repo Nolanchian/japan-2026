@@ -74,7 +74,7 @@ let stations, me = null, away = false, asked = false, busy = false;
 const metres = km => km < 0.95 ? `${Math.max(10, Math.round(km * 100) * 10)} 公尺` : `${km.toFixed(1)} 公里`;
 const where = age => new Promise((ok, no) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => ok(p.coords), no, { enableHighAccuracy: true, timeout: 15000, maximumAge: age }) : no({ code: 2 }));
 function drawMe() { // 圖不照比例，畫不出人在哪，所以把最近的站圈起來
-  const b = $('.here'), on = !!me?.near && me.city === city; el.querySelector('.me')?.remove(); $('.locate').hidden = away; b.hidden = !(on || me?.say); if (b.hidden) return; if (me.say) { b.textContent = me.say; return; }
+  const b = $('.here'), on = !!me?.near && me.city === city; el.querySelector('.me')?.remove(); $('.locate').hidden = away; b.hidden = !(on || me?.say); if (b.hidden) return; if (me.say) { b.innerHTML = esc(me.say) + (me.map ? '<a href="https://www.google.com/maps/search/?api=1&query=%E9%A7%85" target="_blank" rel="noopener">先用 Google 地圖找附近的車站</a>' : ''); return; }
   const [k, s] = me.near, i = s[4], d = data[city], q = i < 0 ? me.drawn : null, kind = s[6] ? '停留場' : '駅', go = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${s[5]} ${s[0]}${kind}`)}&travelmode=walking`;
   b.innerHTML = `離你最近的站<b>${esc(s[0])}</b>走路約 ${Math.max(1, Math.round(foot(k)))} 分，直線 ${metres(k)}。<a href="${esc(go)}" target="_blank" rel="noopener">帶我走過去</a>${i < 0 ? `<br>這站在${esc(s[5])}上，圖上沒畫。圖上最近的是${esc(q[1][0])}，走路約 ${Math.max(1, Math.round(foot(q[0])))} 分。` : !d.st[i].n.split('・').includes(s[0].replace(/駅$/, '')) ? `<br>圖上和${esc(d.st[i].n)}畫在一起。` : ''}${me.next.length ? `<br>附近還有${me.next.map(([k, s]) => `${esc(s[0])} ${Math.max(1, Math.round(foot(k)))} 分`).join('、')}。` : ''}${me.err > 150 ? `<br>定位誤差約 ${metres(me.err / 1000)}，最近的站可能不準。` : ''}`;
   const at = i < 0 ? q?.[1][4] : i; if (at === undefined) return; const [x0, y0, x1, y1] = area(d.st[at]), r = 18, g = document.createElementNS(NS, 'rect'); for (const [a, v] of Object.entries({ class: 'me', x: x0 - r, y: y0 - r, width: x1 - x0 + r * 2, height: y1 - y0 + r * 2, rx: r })) g.setAttribute(a, v); $('svg > g').append(g);
@@ -89,7 +89,7 @@ async function locate(tap) { // tap：自己按的，會把圖帶到那一站；
       away = false; const c = near[1][3], had = new Set([near[1][0], c + near[1][4]]), next = []; for (const x of all) { if (next.length === 2 || x[0] > Math.min(1.5, near[0] + 0.8)) break; const id = x[1][3] + x[1][4]; if (had.has(x[1][0]) || x[1][4] >= 0 && had.has(id)) continue; had.add(x[1][0]); had.add(id); next.push(x); }
       me = { near, next, err, city: c, drawn: all.find(x => x[1][3] === c && x[1][4] >= 0) }; if (tap) { picked[c] = near[1][4] >= 0 ? near[1][4] : me.drawn[1][4]; delete seen[c]; open(c); }
     }
-  } catch (e) { if (tap) me = { say: e?.code === 1 ? '沒有定位權限。到 iPhone「設定 → 隱私權與安全性 → 定位服務 → Safari 網站」允許，再按一次。' : e?.code ? '抓不到位置，走到空曠一點的地方再按一次。' : '車站資料還沒下載好，連上網路再按一次。' }; }
+  } catch (e) { if (tap) me = { map: !!e?.code, say: e?.code === 1 ? 'iPhone 擋掉了定位。到「設定 → App → Safari → 位置」（舊版是「設定 → Safari → 位置」），把這個網站和「其他網站」改成「詢問」，再把這個 App 整個滑掉重開。' : e?.code ? '抓不到位置，走到空曠一點的地方再按一次。' : '車站資料還沒下載好，連上網路再按一次。' }; }
   busy = false; label.textContent = '離我最近的站'; drawMe();
 }
 async function recheck() { // 已經允許過才自動更新，不會突然跳出詢問
