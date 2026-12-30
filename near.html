@@ -10,11 +10,12 @@
 body { margin: 0; padding: 40px 22px; background: #edf3fa; color: #33261f; font: 17px/1.7 -apple-system, 'PingFang TC', sans-serif; }
 h1 { font-size: 17px; font-weight: 500; margin: 0; } h2 { font-size: 40px; line-height: 1.25; margin: 4px 0 10px; color: #0a63c9; } p { margin: 0 0 12px; }
 ul { list-style: none; margin: 22px 0; padding: 0; border-top: 1px solid rgb(51 38 31 / .42); } li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid rgb(51 38 31 / .16); } ul:empty { display: none; }
-a, button { box-sizing: border-box; display: block; width: 100%; min-height: 52px; padding: 11px; margin-top: 12px; border: 1px solid #33261f; background: none; color: #33261f; font: inherit; font-weight: 500; text-align: center; text-decoration: none; } #go { background: #33261f; color: #edf3fa; } [hidden] { display: none; } small { display: block; font-size: 14px; margin-top: 22px; }
+a, button { box-sizing: border-box; display: block; width: 100%; min-height: 52px; padding: 11px; margin-top: 12px; border: 1px solid #33261f; background: none; color: #33261f; font: inherit; font-weight: 500; text-align: center; text-decoration: none; } #go { background: #33261f; color: #edf3fa; } [hidden] { display: none; } ol { margin: 14px 0 22px; padding-left: 1.4em; font-weight: 500; } ol li { display: list-item; padding: 8px 0; border: 0; } #setup h1 { font-size: 26px; font-weight: 700; line-height: 1.4; } small { display: block; font-size: 14px; margin-top: 22px; }
 </style>
 </head>
 <body>
-<h1>離你最近的站</h1>
+<section id="setup" hidden><h1>讓旅行地圖可以定位</h1><ol><li>點網址列旁邊的選單圖示，舊版是「aA」</li><li>選「網站設定」</li><li>「位置」改成「允許」</li><li>回旅行地圖，整個滑掉重開，再按「離我最近的站」</li></ol></section>
+<h1 id="top">離你最近的站</h1>
 <h2 id="name">定位中</h2>
 <p id="say">iPhone 問能不能使用位置時，選「允許」。</p>
 <ul id="more"></ul>
@@ -36,7 +37,8 @@ async function find() {
     $('#go').href = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${s[5]} ${s[0]}${s[6] ? '停留場' : '駅'}`)}&travelmode=walking`; $('#go').hidden = false;
   } catch (e) { show('抓不到位置', e?.code === 1 ? 'Safari 沒有定位權限。點網址列旁邊的選單，選「網站設定」，把「位置」改成「允許」，再按重新定位。' : e?.code ? '走到空曠一點的地方再按一次。' : '車站資料沒下載好，連上網路再按一次。'); }
 }
-$('#again').addEventListener('click', find); find();
+$('#again').addEventListener('click', find);
+if (location.search === '?setup') { $('#setup').hidden = false; $('#top').hidden = true; show('', ''); $('#name').hidden = true; $('#again').textContent = '改好了，試試看'; $('#again').addEventListener('click', () => { $('#top').hidden = $('#name').hidden = false; $('#again').textContent = '重新定位'; }, { once: true }); } else find();
 </script>
 </body>
 </html>

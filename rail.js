@@ -100,15 +100,16 @@ document.addEventListener('visibilitychange', recheck); setInterval(recheck, 600
 export const retry = () => locate(true);
 // 打開定位的教學：一次只講一步，畫成 iPhone 設定裡看到的樣子
 const row = (t, on) => `<li class="${on ? 'yes' : ''}">${t}${on ? '<svg viewBox="0 0 20 16" aria-label="選這個"><path d="M2 8l5 6L18 2"/></svg>' : ''}</li>`, trail = (...p) => `<p class="trail">${p.map(x => `<span>${x}</span>`).join('')}</p>`;
+const safari = (q = '') => 'x-safari-' + new URL('near.html' + q, location.href).href;
 const GUIDE = [
-  ['先讓 Safari 能定位', () => `${trail('設定', '隱私權與安全性', '定位服務', 'Safari 網站')}<ul class="mock">${row('永不')}${row('下次詢問')}${row('使用 App 期間', 1)}</ul><ul class="mock"><li>精確位置<i class="tog"></i></li></ul><p>最上面的「定位服務」總開關也要開著。</p>`],
-  ['讓網站可以問你', () => `${trail('設定', 'App', 'Safari', '位置')}<ul class="mock"><li class="cap">其他網站</li>${row('詢問', 1)}${row('拒絕')}${row('允許')}</ul><p>選「詢問」，每個網站要用位置前都得先問你。如果上面有列出 nolanchian.github.io，也改成「詢問」。</p><p>舊版 iPhone 的 Safari 直接在「設定」裡，沒有「App」那一層。</p>`],
+  ['用 Safari 打開這個網站', () => `<svg class="art" viewBox="0 0 200 150" aria-hidden="true"><rect x="14" y="52" width="172" height="46" rx="23"/><path d="M66 75h84"/><circle class="hot" cx="38" cy="75" r="17"/><path class="hot thin" d="M30 69h16M30 76h16M30 83h9"/></svg><p>位置要在 Safari 裡允許，主畫面上的旅行地圖才拿得到。打開後，點網址列旁邊的選單圖示，舊版是「aA」。</p><p class="alt"><a href="${esc(safari('?setup'))}">用 Safari 打開</a></p><p>沒反應的話，自己在 Safari 輸入 nolanchian.github.io/japan-2026</p>`],
+  ['把位置改成允許', () => `${trail('網址列的選單', '網站設定', '位置')}<ul class="mock">${row('詢問')}${row('拒絕')}${row('允許', 1)}</ul><p>只會放行這個網站，其他網站不受影響。</p>`],
   ['把旅行地圖關掉重開', () => `<svg class="art" viewBox="0 0 200 150" aria-hidden="true"><rect x="62" y="38" width="76" height="104" rx="10"/><path d="M74 58h52M74 72h34"/><path class="hot" d="M100 122V12M86 26l14-14 14 14"/></svg><p>從螢幕最下面往上滑，停一下，再把旅行地圖的卡片往上滑掉。</p><p>只是切出去再切回來沒有用，iPhone 會記得剛才被拒絕。重開後回到鐵道頁，再按一次「離我最近的站」。</p>`],
-  ['iPhone 問的時候選允許', () => `<div class="ask"><b>想要使用你目前的位置</b><div><span>不允許</span><span class="yes">允許</span></div></div><p>按下面的按鈕，會再問一次。</p>`]
+  ['iPhone 問的時候選允許', () => `<div class="ask"><b>想要使用你目前的位置</b><div><span>不允許</span><span class="yes">允許</span></div></div><p>按下面的按鈕再試一次。沒有跳出詢問、直接出現車站，也是成功了。</p>`]
 ];
 export function guide(n) {
   const redo = +localStorage.getItem('geotry'); n = Math.max(0, Math.min(3, n ?? (redo ? 3 : 0))); if (n === 2) localStorage.setItem('geotry', 1); const [t, body] = GUIDE[n]; // 做完前三步又被擋，就直接從最後一步開始
-  return `<p class="nth">第 ${n + 1} 步，共 ${GUIDE.length} 步</p><h2>${t}</h2><div class="geo">${body()}${n === 3 ? `<p class="else">還是不行，就換一個方式找：</p><p class="alt"><a href="${esc('x-safari-' + new URL('near.html', location.href).href)}">用 Safari 找最近的站</a><a href="https://www.google.com/maps/search/?api=1&query=%E9%A7%85" target="_blank" rel="noopener">用 Google 地圖找車站</a></p>` : ''}</div><div class="turn">${n ? `<button type="button" data-act="geo" data-n="${n - 1}">上一步</button>` : ''}<button type="button" class="on" data-act="${n < 3 ? 'geo' : 'georetry'}" data-n="${n + 1}">${n < 3 ? '下一步' : '再試一次'}</button></div>`;
+  return `<p class="nth">第 ${n + 1} 步，共 ${GUIDE.length} 步</p><h2>${t}</h2><div class="geo">${body()}${n === 3 ? `<p class="else">還是不行，到「設定 → 隱私權與安全性 → 定位服務」，確認有打開，「Safari 網站」選「使用 App 期間」。急著找車站就先用：</p><p class="alt"><a href="${esc(safari())}">用 Safari 找最近的站</a><a href="https://www.google.com/maps/search/?api=1&query=%E9%A7%85" target="_blank" rel="noopener">用 Google 地圖找車站</a></p>` : ''}</div><div class="turn">${n ? `<button type="button" data-act="geo" data-n="${n - 1}">上一步</button>` : ''}<button type="button" class="on" data-act="${n < 3 ? 'geo' : 'georetry'}" data-n="${n + 1}">${n < 3 ? '下一步' : '再試一次'}</button></div>`;
 }
 export async function eta(id, a, b) {
   const d = (await load())[id], walk = Math.max(1, Math.round(foot(far(a, b)))), by = ll => d.st.map((s, i) => [far(s.g, ll), i]).filter(q => q[0] < 1.8 && timed(d).has(q[1])).sort((x, y) => x[0] - y[0]).slice(0, 4); let best = null;
